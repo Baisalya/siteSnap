@@ -11,94 +11,84 @@ final savedNotesProvider =
 class SavedNotesController extends StateNotifier<List<SavedNote>> {
   final _storage = NoteStorage();
   final _uuid = const Uuid();
+  late final Future<void> ready;
+  Future<void> _pendingSave = Future<void>.value();
 
   SavedNotesController() : super([]) {
-    _load();
+    ready = _load();
   }
 
   Future<void> _load() async {
     final notes = await _storage.loadNotes();
-
-    // Always keep sorted by recent usage
+    if (!mounted) return;
     notes.sort((a, b) => b.lastUsedAt.compareTo(a.lastUsedAt));
-
-    final normalized = _dedupeAndNormalize(notes);
-    state = normalized;
-    if (_notesChanged(notes, normalized)) {
-      await _storage.saveNotes(normalized);
+    final unique = <String, SavedNote>{};
+    for (final note in notes) {
+      // Old histories have no location marker. Preserve all their text.
+      final text = note.text.trim();
+      if (text.isEmpty) continue;
+      final existing = unique[text];
+      unique[text] = existing == null
+          ? note.copyWith(text: text)
+          : existing.copyWith(
+              isFavorite: existing.isFavorite || note.isFavorite,
+            );
     }
+    state = unique.values.toList();
   }
 
+  /// Accepts only the extra-note field and preserves every line.
   Future<void> addNote(String text) async {
-    final normalizedText = _historyExtraNoteText(text);
-    if (normalizedText.isEmpty) return;
-
+    await ready;
+    if (!mounted) return;
+    final normalized = text.trim();
+    if (normalized.isEmpty) return;
+    final matches = state.where((note) => note.text == normalized);
+    final existing = matches.isEmpty ? null : matches.first;
     final now = DateTime.now().millisecondsSinceEpoch;
-
-    // Remove duplicate text
-    final filtered = state
-        .where((n) => _historyExtraNoteText(n.text) != normalizedText)
-        .toList();
-
-    final note = SavedNote(
-      id: _uuid.v4(),
-      text: normalizedText,
-      lastUsedAt: now,
-    );
-
-    state = [note, ...filtered];
-    await _storage.saveNotes(state);
+    final note = existing?.copyWith(lastUsedAt: now) ??
+        SavedNote(id: _uuid.v4(), text: normalized, lastUsedAt: now);
+    state = [note, ...state.where((item) => item.text != normalized)];
+    await _persist();
   }
 
   Future<void> markAsUsed(SavedNote note) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final normalizedText = _historyExtraNoteText(note.text);
-
+    await ready;
+    if (!mounted) return;
+    final matches = state.where((item) => item.id == note.id);
+    if (matches.isEmpty) return;
     state = [
-      note.copyWith(text: normalizedText, lastUsedAt: now),
-      ...state.where((n) => n.id != note.id),
+      matches.first.copyWith(lastUsedAt: DateTime.now().millisecondsSinceEpoch),
+      ...state.where((item) => item.id != note.id),
     ];
+    await _persist();
+  }
 
-    await _storage.saveNotes(state);
+  Future<void> toggleFavorite(String id) async {
+    await ready;
+    if (!mounted) return;
+    state = [
+      for (final note in state)
+        if (note.id == id)
+          note.copyWith(isFavorite: !note.isFavorite)
+        else
+          note,
+    ];
+    await _persist();
   }
 
   Future<void> deleteNote(String id) async {
-    state = state.where((n) => n.id != id).toList();
-    await _storage.saveNotes(state);
+    await ready;
+    if (!mounted) return;
+    state = state.where((note) => note.id != id).toList();
+    await _persist();
   }
 
-  List<SavedNote> _dedupeAndNormalize(List<SavedNote> notes) {
-    final seen = <String>{};
-    final normalized = <SavedNote>[];
-
-    for (final note in notes) {
-      final text = _historyExtraNoteText(note.text);
-      if (text.isEmpty || !seen.add(text)) continue;
-      normalized.add(note.copyWith(text: text));
-    }
-
-    return normalized;
-  }
-
-  bool _notesChanged(List<SavedNote> before, List<SavedNote> after) {
-    if (before.length != after.length) return true;
-    for (var i = 0; i < before.length; i++) {
-      if (before[i].id != after[i].id ||
-          before[i].text != after[i].text ||
-          before[i].lastUsedAt != after[i].lastUsedAt) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  String _historyExtraNoteText(String value) {
-    final normalized = value.trim();
-    if (normalized.isEmpty) return '';
-
-    final lines = normalized.split(RegExp(r'\r?\n'));
-    if (lines.length <= 1) return normalized;
-
-    return lines.skip(1).join('\n').trim();
+  Future<void> _persist() {
+    final snapshot = List<SavedNote>.of(state);
+    // Serialize rapid favourite/delete actions so disk matches the latest UI.
+    final save = _pendingSave.then((_) => _storage.saveNotes(snapshot));
+    _pendingSave = save.catchError((Object _) {});
+    return save;
   }
 }

@@ -12,6 +12,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'package:surveycam/core/utils/thumbnail_utils.dart';
+import 'pdf_report_approval.dart';
 
 enum ProofReportTemplate {
   standard,
@@ -44,6 +45,7 @@ class PdfProofReportService {
     ProofReportTemplate template = ProofReportTemplate.standard,
     DateTime? generatedAt,
     Directory? outputDirectory,
+    PdfReportApproval? approval,
   }) async {
     if (files.length > maxReportItems) {
       throw ArgumentError(
@@ -60,6 +62,10 @@ class PdfProofReportService {
     if (existingFiles.isEmpty) {
       throw ArgumentError('No existing files were provided for PDF export.');
     }
+
+    final preparedApproval = approval == null
+        ? null
+        : await compute(preparePdfReportApproval, approval);
 
     final generated = generatedAt ?? DateTime.now();
     final title = _cleanReportTitle(reportTitle);
@@ -83,6 +89,7 @@ class PdfProofReportService {
       projectName: cleanedProjectName,
       template: template,
       evidenceId: evidenceId,
+      approval: preparedApproval,
     );
     final theme = await _loadTheme();
     final document = pw.Document(
@@ -96,25 +103,48 @@ class PdfProofReportService {
     document.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(28),
-        footer: (context) => _footer(context, proofId, evidenceId),
+        margin: const pw.EdgeInsets.all(36),
+        // Allow bounded continuation of multiline notes in large reports.
+        // Capture and description limits remain unchanged.
+        maxPages: maxReportItems * 8 + 10,
+        header: (context) =>
+            context.pageNumber == 1 ? pw.SizedBox() : _runningHeader(title),
+        footer: (context) => _footer(context, proofId),
         build: (context) => [
           _header(
             reportTitle: title,
             projectName: cleanedProjectName,
             generatedAt: generated,
-            proofId: proofId,
-            evidenceId: evidenceId,
             itemCount: entries.length,
             template: template,
           ),
-          pw.SizedBox(height: 18),
-          _reportPurposeNote(),
-          pw.SizedBox(height: 16),
-          if (template == ProofReportTemplate.compact)
-            _compactLayout(entries)
-          else
-            ...entries.map(_standardEntry),
+          pw.SizedBox(height: 20),
+          for (var index = 0; index < entries.length; index++) ...[
+            if (index > 0)
+              if (template == ProofReportTemplate.standard || index.isEven)
+                pw.NewPage()
+              else
+                pw.NewPage(freeSpace: 260),
+            pw.Inseparable(
+                child: _captureIntro(
+              entries[index],
+              number: index + 1,
+              compact: template == ProofReportTemplate.compact,
+              firstPage: index == 0,
+            )),
+            // Keep text directly under MultiPage so even a 500-character
+            // multiline note can continue on the next page without clipping.
+            _entryDescription(entries[index]),
+            pw.SizedBox(height: 20),
+          ],
+          pw.NewPage(),
+          ..._verificationAppendix(
+              entries, proofId, evidenceId, preparedApproval),
+          if (preparedApproval != null) ...[
+            pw.NewPage(freeSpace: 292),
+            pw.Spacer(),
+            _approvalBlock(preparedApproval),
+          ],
         ],
       ),
     );
@@ -195,28 +225,6 @@ class PdfProofReportService {
     return '${String.fromCharCodes(runes.take(maxCharacters - 1))}…';
   }
 
-  pw.Widget _reportPurposeNote() {
-    return pw.Container(
-      padding: const pw.EdgeInsets.all(12),
-      decoration: pw.BoxDecoration(
-        color: PdfColors.amber50,
-        border: pw.Border.all(color: PdfColors.amber200),
-        borderRadius: pw.BorderRadius.circular(8),
-      ),
-      child: pw.Text(
-        'This report is prepared as a field proof packet. Each selected capture '
-        'is shown with its visible watermark preview, file details, and a '
-        'SHA-256 verification hash so teams can review the evidence and compare '
-        'the exported media against the original device file when required.',
-        style: const pw.TextStyle(
-          color: PdfColors.grey800,
-          fontSize: 10,
-          lineSpacing: 2,
-        ),
-      ),
-    );
-  }
-
   bool _isVideoFile(String path) {
     final ext = p.extension(path).toLowerCase();
     return ext == '.mp4' || ext == '.mov' || ext == '.avi' || ext == '.mkv';
@@ -292,14 +300,27 @@ class PdfProofReportService {
     required String? projectName,
     required ProofReportTemplate template,
     required String evidenceId,
+    PdfReportApproval? approval,
   }) {
     final seed = jsonEncode({
-      'version': 2,
+      'version': approval == null ? 2 : 3,
       'generatedAt': generatedAt.toUtc().toIso8601String(),
       'reportTitle': reportTitle,
       'projectName': projectName,
       'template': template.name,
       'evidenceId': evidenceId,
+      if (approval != null)
+        'authorisation': {
+          'companyName': approval.companyName,
+          'signerName': approval.signerName,
+          'signerRole': approval.signerRole,
+          'stampSha256': approval.stampImage == null
+              ? null
+              : sha256.convert(approval.stampImage!).toString(),
+          'signatureSha256': approval.signatureImage == null
+              ? null
+              : sha256.convert(approval.signatureImage!).toString(),
+        },
       'files': entries
           .map((entry) => {
                 'name': entry.fileName,
@@ -318,183 +339,260 @@ class PdfProofReportService {
     required String reportTitle,
     required String? projectName,
     required DateTime generatedAt,
-    required String proofId,
-    required String evidenceId,
     required int itemCount,
     required ProofReportTemplate template,
   }) {
     final generatedText =
         DateFormat('dd MMM yyyy, hh:mm a').format(generatedAt.toLocal());
-
-    return pw.Container(
-      padding: const pw.EdgeInsets.all(16),
-      decoration: pw.BoxDecoration(
-        color: PdfColors.grey900,
-        borderRadius: pw.BorderRadius.circular(8),
-      ),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          pw.Text(
-            reportTitle,
-            style: pw.TextStyle(
-              color: PdfColors.white,
-              fontSize: 22,
-              fontWeight: pw.FontWeight.bold,
-            ),
-          ),
-          pw.SizedBox(height: 8),
-          pw.Text(
-            projectName == null || projectName.isEmpty
-                ? 'Project: All captures'
-                : 'Project: $projectName',
-            style: const pw.TextStyle(color: PdfColors.white, fontSize: 11),
-          ),
-          pw.SizedBox(height: 4),
-          pw.Text(
-            'Generated: $generatedText',
-            style: const pw.TextStyle(color: PdfColors.grey300, fontSize: 10),
-          ),
-          pw.SizedBox(height: 4),
-          pw.Text(
-            'Proof ID: ${proofId.toUpperCase()}',
-            style: const pw.TextStyle(color: PdfColors.grey300, fontSize: 10),
-          ),
-          pw.SizedBox(height: 4),
-          pw.Text(
-            'Evidence set ID: ${evidenceId.toUpperCase()}',
-            style: const pw.TextStyle(color: PdfColors.grey300, fontSize: 10),
-          ),
-          pw.SizedBox(height: 4),
-          pw.Text(
-            'Items: $itemCount | Template: ${template.name}',
-            style: const pw.TextStyle(color: PdfColors.grey300, fontSize: 10),
-          ),
-        ],
-      ),
-    );
-  }
-
-  pw.Widget _standardEntry(_ProofReportEntry entry) {
-    return pw.Container(
-      margin: const pw.EdgeInsets.only(bottom: 16),
-      padding: const pw.EdgeInsets.all(12),
-      decoration: pw.BoxDecoration(
-        border: pw.Border.all(color: PdfColors.grey300),
-        borderRadius: pw.BorderRadius.circular(8),
-      ),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          _previewBox(entry, height: 290),
-          pw.SizedBox(height: 10),
-          if (entry.isVideo) ...[
-            _videoBadge(),
-            pw.SizedBox(height: 8),
-          ],
-          _entryNarrative(entry),
-          pw.SizedBox(height: 10),
-          _entryDetails(entry),
-        ],
-      ),
-    );
-  }
-
-  pw.Widget _compactLayout(List<_ProofReportEntry> entries) {
-    return pw.Wrap(
-      spacing: 10,
-      runSpacing: 10,
-      children: entries.map((entry) {
-        return pw.Container(
-          width: 252,
-          padding: const pw.EdgeInsets.all(8),
-          decoration: pw.BoxDecoration(
-            border: pw.Border.all(color: PdfColors.grey300),
-            borderRadius: pw.BorderRadius.circular(8),
-          ),
-          child: pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              _previewBox(entry, height: 150),
-              pw.SizedBox(height: 8),
-              if (entry.isVideo) ...[
-                _videoBadge(compact: true),
-                pw.SizedBox(height: 4),
-              ],
-              pw.Text(
-                entry.fileName,
-                maxLines: 1,
-                overflow: pw.TextOverflow.clip,
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text('SURVEYCAM',
                 style: pw.TextStyle(
+                  color: PdfColors.blue700,
                   fontSize: 9,
                   fontWeight: pw.FontWeight.bold,
-                ),
-              ),
-              pw.SizedBox(height: 4),
-              pw.Text(
-                'SHA-256: ${entry.shortHash}',
-                style:
-                    const pw.TextStyle(fontSize: 7, color: PdfColors.grey700),
-              ),
-              pw.SizedBox(height: 3),
-              pw.Text(
-                entry.description.isEmpty
-                    ? 'Included as field proof with preview and verification hash.'
-                    : 'Note: ${_compactDescription(entry.description)}',
-                style:
-                    const pw.TextStyle(fontSize: 7, color: PdfColors.grey700),
-              ),
-            ],
-          ),
-        );
-      }).toList(),
+                  letterSpacing: 1.8,
+                )),
+            pw.Text('FIELD PROOF REPORT',
+                style: const pw.TextStyle(
+                    color: PdfColors.grey600, fontSize: 8, letterSpacing: 1)),
+          ],
+        ),
+        pw.SizedBox(height: 12),
+        pw.Text(reportTitle,
+            style: pw.TextStyle(
+              color: PdfColors.blueGrey900,
+              fontSize: 22,
+              fontWeight: pw.FontWeight.bold,
+              lineSpacing: 2,
+            )),
+        pw.SizedBox(height: 6),
+        pw.Text(
+            projectName?.isNotEmpty == true
+                ? 'Project: $projectName'
+                : 'Project: All captures',
+            style: const pw.TextStyle(fontSize: 11, color: PdfColors.grey700)),
+        pw.SizedBox(height: 14),
+        pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Expanded(child: _summaryValue('GENERATED', generatedText)),
+            pw.Expanded(
+                child: _summaryValue('CAPTURES', '$itemCount selected')),
+            _summaryValue(
+                'LAYOUT',
+                template == ProofReportTemplate.standard
+                    ? 'Standard'
+                    : 'Compact'),
+          ],
+        ),
+        pw.SizedBox(height: 12),
+        pw.Container(height: 2, color: PdfColors.blue700),
+      ],
     );
   }
 
-  pw.Widget _previewBox(_ProofReportEntry entry, {required double height}) {
+  pw.Widget _summaryValue(String label, String value) {
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Text(label,
+            style: const pw.TextStyle(
+                fontSize: 7, color: PdfColors.grey600, letterSpacing: .6)),
+        pw.SizedBox(height: 4),
+        pw.Text(value,
+            style:
+                const pw.TextStyle(fontSize: 9, color: PdfColors.blueGrey900)),
+      ],
+    );
+  }
+
+  pw.Widget _runningHeader(String title) {
+    return pw.Container(
+      margin: const pw.EdgeInsets.only(bottom: 14),
+      padding: const pw.EdgeInsets.only(bottom: 8),
+      decoration: const pw.BoxDecoration(
+        border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey300)),
+      ),
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Expanded(
+              child: pw.Text(title,
+                  maxLines: 2,
+                  style: const pw.TextStyle(
+                      fontSize: 9, color: PdfColors.grey700))),
+          pw.SizedBox(width: 20),
+          pw.Text('SURVEYCAM',
+              style: const pw.TextStyle(fontSize: 8, color: PdfColors.blue700)),
+        ],
+      ),
+    );
+  }
+
+  pw.Widget _captureIntro(
+    _ProofReportEntry entry, {
+    required int number,
+    required bool compact,
+    required bool firstPage,
+  }) {
+    final pageWidth = PdfPageFormat.a4.width - 72;
+    final modified =
+        DateFormat('dd MMM yyyy, hh:mm a').format(entry.modifiedAt.toLocal());
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            _captureLabel(number),
+            if (entry.isVideo)
+              _videoBadge()
+            else
+              pw.Text('PHOTO',
+                  style: const pw.TextStyle(
+                      fontSize: 8,
+                      color: PdfColors.grey600,
+                      letterSpacing: .8)),
+          ],
+        ),
+        pw.SizedBox(height: 10),
+        if (compact)
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              _previewBox(entry, width: 190, maxHeight: 142),
+              pw.SizedBox(width: 16),
+              pw.Expanded(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(entry.fileName,
+                        style: pw.TextStyle(
+                            fontSize: 10,
+                            color: PdfColors.blueGrey900,
+                            fontWeight: pw.FontWeight.bold)),
+                    pw.SizedBox(height: 12),
+                    _summaryValue('FILE MODIFIED', modified),
+                    pw.SizedBox(height: 10),
+                    _summaryValue('FILE SIZE', _formatBytes(entry.sizeBytes)),
+                  ],
+                ),
+              ),
+            ],
+          )
+        else ...[
+          pw.Text(entry.fileName,
+              style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+          pw.SizedBox(height: 8),
+          _previewBox(entry,
+              width: pageWidth, maxHeight: firstPage ? 330 : 430),
+          pw.SizedBox(height: 10),
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text('File modified: $modified',
+                  style: const pw.TextStyle(
+                      fontSize: 8, color: PdfColors.grey600)),
+              pw.Text(_formatBytes(entry.sizeBytes),
+                  style: const pw.TextStyle(
+                      fontSize: 8, color: PdfColors.grey600)),
+            ],
+          ),
+        ],
+        pw.SizedBox(height: 12),
+        pw.Text('FIELD DESCRIPTION',
+            style: pw.TextStyle(
+                fontSize: 8,
+                color: PdfColors.blueGrey900,
+                fontWeight: pw.FontWeight.bold,
+                letterSpacing: .6)),
+        pw.SizedBox(height: 6),
+      ],
+    );
+  }
+
+  pw.Widget _captureLabel(int number) {
+    return pw.Text('Capture ${number.toString().padLeft(2, '0')}',
+        style: pw.TextStyle(
+            fontSize: 12,
+            color: PdfColors.blueGrey900,
+            fontWeight: pw.FontWeight.bold));
+  }
+
+  pw.Widget _entryDescription(_ProofReportEntry entry) {
+    return pw.Text(
+      entry.description.isEmpty
+          ? 'No description provided.'
+          : entry.description,
+      overflow: pw.TextOverflow.span,
+      style: pw.TextStyle(
+        fontSize: 10,
+        lineSpacing: 3,
+        color:
+            entry.description.isEmpty ? PdfColors.grey600 : PdfColors.grey800,
+      ),
+    );
+  }
+
+  pw.Widget _previewBox(
+    _ProofReportEntry entry, {
+    required double width,
+    required double maxHeight,
+  }) {
     final preview = entry.previewBytes;
     if (preview == null) {
       return pw.Container(
-        height: height,
+        width: width,
+        height: maxHeight > 220 ? 220 : maxHeight,
         alignment: pw.Alignment.center,
-        color: PdfColors.grey200,
-        child: pw.Text(
-          'Preview unavailable',
-          style: const pw.TextStyle(color: PdfColors.grey700, fontSize: 10),
+        decoration: pw.BoxDecoration(
+          color: PdfColors.grey100,
+          border: pw.Border.all(color: PdfColors.grey300),
         ),
+        child: pw.Text('Preview unavailable',
+            style: const pw.TextStyle(color: PdfColors.grey700, fontSize: 10)),
       );
     }
-
+    final image = pw.MemoryImage(preview);
+    final naturalHeight = width * (image.height ?? 1) / (image.width ?? 1);
+    final height = naturalHeight.clamp(64.0, maxHeight).toDouble();
+    final playSize = height > 200 ? 38.0 : 26.0;
     return pw.Container(
+      width: width,
       height: height,
       alignment: pw.Alignment.center,
-      color: PdfColors.grey100,
+      decoration: pw.BoxDecoration(
+        color: PdfColors.grey50,
+        border: pw.Border.all(color: PdfColors.grey200, width: .5),
+      ),
       child: pw.Stack(
         alignment: pw.Alignment.center,
         children: [
-          pw.Image(
-            pw.MemoryImage(preview),
-            fit: pw.BoxFit.contain,
-          ),
+          pw.Image(image, width: width, height: height, fit: pw.BoxFit.contain),
           if (entry.isVideo)
             pw.Container(
-              width: height * 0.2,
-              height: height * 0.2,
+              width: playSize,
+              height: playSize,
               decoration: const pw.BoxDecoration(
                 color: PdfColors.white,
                 shape: pw.BoxShape.circle,
               ),
               child: pw.Center(
-                child: pw.Container(
-                  width: height * 0.1,
-                  height: height * 0.1,
+                child: pw.SizedBox(
+                  width: playSize * .35,
+                  height: playSize * .4,
                   child: pw.Polygon(
                     points: [
                       PdfPoint(0, 0),
-                      PdfPoint(height * 0.1, (height * 0.1) / 2),
-                      PdfPoint(0, height * 0.1),
+                      PdfPoint(playSize * .35, playSize * .2),
+                      PdfPoint(0, playSize * .4),
                     ],
-                    fillColor: PdfColors.black,
+                    fillColor: PdfColors.blueGrey900,
                   ),
                 ),
               ),
@@ -504,63 +602,146 @@ class PdfProofReportService {
     );
   }
 
-  pw.Widget _videoBadge({bool compact = false}) {
+  pw.Widget _videoBadge() {
     return pw.Container(
-      padding: pw.EdgeInsets.symmetric(
-        horizontal: compact ? 6 : 8,
-        vertical: compact ? 2 : 4,
-      ),
+      padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: pw.BoxDecoration(
-        color: PdfColors.red700,
-        borderRadius: pw.BorderRadius.circular(compact ? 4 : 6),
+        color: PdfColors.blueGrey800,
+        borderRadius: pw.BorderRadius.circular(3),
       ),
-      child: pw.Row(
-        mainAxisSize: pw.MainAxisSize.min,
-        children: [
-          pw.Text(
-            'VIDEO FILE',
-            style: pw.TextStyle(
+      child: pw.Text('VIDEO PREVIEW',
+          style: pw.TextStyle(
               color: PdfColors.white,
-              fontSize: compact ? 7 : 9,
+              fontSize: 7,
+              fontWeight: pw.FontWeight.bold)),
+    );
+  }
+
+  List<pw.Widget> _verificationAppendix(
+    List<_ProofReportEntry> entries,
+    String proofId,
+    String evidenceId,
+    PdfReportApproval? approval,
+  ) {
+    return [
+      pw.Text('Verification appendix',
+          style: pw.TextStyle(
+              fontSize: 20,
               fontWeight: pw.FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  pw.Widget _entryNarrative(_ProofReportEntry entry) {
-    final modified =
-        DateFormat('dd MMM yyyy, hh:mm a').format(entry.modifiedAt.toLocal());
-    final userDescription = entry.description.isEmpty
-        ? ''
-        : 'Field description: ${entry.description}\n\n';
-    return pw.Container(
-      padding: const pw.EdgeInsets.all(10),
-      decoration: pw.BoxDecoration(
-        color: PdfColors.grey100,
-        borderRadius: pw.BorderRadius.circular(6),
-      ),
-      child: pw.Text(
-        '${userDescription}Capture note: ${entry.fileName} is included as a visual proof item in '
-        'this SurveyCam report. The image preview above should be reviewed with '
-        'the on-photo watermark details, while the file record below confirms '
-        'the saved media name, last modified time ($modified), size, and '
-        'verification hash for audit or client handover.',
+              color: PdfColors.blueGrey900)),
+      pw.SizedBox(height: 10),
+      pw.Text(
+        'Review the previews with their visible watermark details. '
+        'Use the original file records and SHA-256 hashes below to compare '
+        'the exported evidence with the saved media files. '
+        'Video items are represented by still previews.',
         style: const pw.TextStyle(
-          color: PdfColors.grey800,
-          fontSize: 9,
-          lineSpacing: 2,
-        ),
+            fontSize: 9, lineSpacing: 2, color: PdfColors.grey700),
       ),
-    );
+      pw.SizedBox(height: 14),
+      pw.Table(columnWidths: const {
+        0: pw.FixedColumnWidth(100),
+        1: pw.FlexColumnWidth(),
+      }, children: [
+        _detailRow('Report proof ID', proofId.toUpperCase()),
+        _detailRow('Evidence set ID', evidenceId.toUpperCase()),
+        if (approval?.stampImage != null)
+          _detailRow('Stamp SHA-256',
+              sha256.convert(approval!.stampImage!).toString()),
+        if (approval?.signatureImage != null)
+          _detailRow('Signature SHA-256',
+              sha256.convert(approval!.signatureImage!).toString()),
+      ]),
+      pw.SizedBox(height: 16),
+      for (var index = 0; index < entries.length; index++)
+        pw.Container(
+          margin: const pw.EdgeInsets.only(bottom: 12),
+          padding: const pw.EdgeInsets.all(12),
+          decoration: pw.BoxDecoration(
+            border: pw.Border.all(color: PdfColors.grey300, width: .6),
+            borderRadius: pw.BorderRadius.circular(4),
+          ),
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              _captureLabel(index + 1),
+              pw.SizedBox(height: 8),
+              _entryDetails(entries[index]),
+            ],
+          ),
+        ),
+    ];
   }
 
-  String _compactDescription(String description) {
-    final cleaned = description.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (cleaned.length <= 92) return cleaned;
-    return '${cleaned.substring(0, 89)}...';
+  pw.Widget _approvalBlock(PdfReportApproval approval) {
+    pw.Widget markColumn({required bool stamp}) {
+      final bytes = stamp ? approval.stampImage : approval.signatureImage;
+      if (bytes == null) return pw.SizedBox();
+      return pw
+          .Column(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+        pw.SizedBox(
+            height: 94,
+            child: pw.Center(
+                child: pw.Image(pw.MemoryImage(bytes),
+                    width: stamp ? 130 : 180,
+                    height: 90,
+                    fit: pw.BoxFit.contain))),
+        pw.SizedBox(height: 6),
+        pw.Text(stamp ? approval.companyName : approval.signerName,
+            textAlign: pw.TextAlign.center,
+            style: pw.TextStyle(
+                fontSize: 10,
+                color: PdfColors.blueGrey900,
+                fontWeight: pw.FontWeight.bold)),
+        if (!stamp && approval.signerRole.isNotEmpty) ...[
+          pw.SizedBox(height: 3),
+          pw.Text(approval.signerRole,
+              textAlign: pw.TextAlign.center,
+              style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+        ],
+        pw.SizedBox(height: 5),
+        pw.Text(stamp ? 'Company stamp' : 'Authorised signatory',
+            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
+      ]);
+    }
+
+    return pw.SizedBox(
+        height: 280,
+        child: pw.Container(
+          padding: const pw.EdgeInsets.only(top: 12),
+          decoration: const pw.BoxDecoration(
+              border: pw.Border(
+                  top: pw.BorderSide(color: PdfColors.grey400, width: .6))),
+          child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text('Authorised by',
+                    style: pw.TextStyle(
+                        fontSize: 12,
+                        fontWeight: pw.FontWeight.bold,
+                        color: PdfColors.blueGrey900)),
+                if (approval.stampImage == null &&
+                    approval.companyName.isNotEmpty) ...[
+                  pw.SizedBox(height: 4),
+                  pw.Text(approval.companyName,
+                      style: const pw.TextStyle(
+                          fontSize: 9, color: PdfColors.grey700)),
+                ],
+                pw.SizedBox(height: 8),
+                pw.Row(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Expanded(child: markColumn(stamp: true)),
+                      pw.SizedBox(width: 24),
+                      pw.Expanded(child: markColumn(stamp: false)),
+                    ]),
+                pw.Spacer(),
+                pw.Text(
+                    'Company-provided stamp/signature images. No certificate-based digital signature.',
+                    style: const pw.TextStyle(
+                        fontSize: 7, color: PdfColors.grey600)),
+              ]),
+        ));
   }
 
   pw.Widget _entryDetails(_ProofReportEntry entry) {
@@ -568,53 +749,55 @@ class PdfProofReportService {
         DateFormat('dd MMM yyyy, hh:mm a').format(entry.modifiedAt.toLocal());
     return pw.Table(
       columnWidths: const {
-        0: pw.FixedColumnWidth(86),
+        0: pw.FixedColumnWidth(90),
         1: pw.FlexColumnWidth(),
       },
       children: [
-        _detailRow('File', entry.fileName),
-        _detailRow('Modified', modified),
-        _detailRow('Size', _formatBytes(entry.sizeBytes)),
+        _detailRow('Original file', entry.fileName),
+        _detailRow('Media type', entry.isVideo ? 'Video' : 'Photo'),
+        _detailRow('File modified', modified),
+        _detailRow('File size', _formatBytes(entry.sizeBytes)),
         _detailRow('SHA-256', entry.sha256),
       ],
     );
   }
 
   pw.TableRow _detailRow(String label, String value) {
-    return pw.TableRow(
-      children: [
-        pw.Padding(
-          padding: const pw.EdgeInsets.only(bottom: 4, right: 8),
-          child: pw.Text(
-            label,
-            style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
-          ),
-        ),
-        pw.Padding(
-          padding: const pw.EdgeInsets.only(bottom: 4),
-          child: pw.Text(value, style: const pw.TextStyle(fontSize: 8)),
-        ),
-      ],
-    );
+    return pw.TableRow(children: [
+      pw.Padding(
+        padding: const pw.EdgeInsets.only(bottom: 5, right: 10),
+        child: pw.Text(label,
+            style: pw.TextStyle(
+                fontSize: 8,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColors.grey700)),
+      ),
+      pw.Padding(
+        padding: const pw.EdgeInsets.only(bottom: 5),
+        child: pw.Text(value,
+            style:
+                const pw.TextStyle(fontSize: 8, color: PdfColors.blueGrey900)),
+      ),
+    ]);
   }
 
-  pw.Widget _footer(
-    pw.Context context,
-    String proofId,
-    String evidenceId,
-  ) {
-    return pw.Row(
-      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-      children: [
-        pw.Text(
-          'Proof ${proofId.toUpperCase()} · Evidence ${evidenceId.toUpperCase()}',
-          style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
-        ),
-        pw.Text(
-          'Page ${context.pageNumber} of ${context.pagesCount}',
-          style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
-        ),
-      ],
+  pw.Widget _footer(pw.Context context, String proofId) {
+    return pw.Container(
+      margin: const pw.EdgeInsets.only(top: 12),
+      padding: const pw.EdgeInsets.only(top: 8),
+      decoration: const pw.BoxDecoration(
+        border:
+            pw.Border(top: pw.BorderSide(color: PdfColors.grey300, width: .5)),
+      ),
+      child: pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Text('Report ${proofId.substring(0, 8).toUpperCase()}',
+              style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
+          pw.Text('Page ${context.pageNumber} of ${context.pagesCount}',
+              style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
+        ],
+      ),
     );
   }
 

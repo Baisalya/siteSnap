@@ -4,12 +4,21 @@ Use this checklist when a non-technical owner needs to manage SurveyCam in
 Google Play Console. Never upload an AAB unless the developer has labelled it
 for the exact track you are using.
 
+## Current release status — 8 October 2026
+
+Version **2.0.22 (51)** is submitted for **Alpha closed testing** and is in Google
+review. Managed publishing is **on**, so publish the approved Alpha changes
+from Publishing overview after review. It is not yet available to testers.
+Production remains **2.0.21 (50)**. After real-device closed-test QA passes,
+promote the same tested AAB to production. See `../LOGBOOK.md` for build and QA evidence.
+
 ## Current subscription setup
 
 | Setting | Current value | Owner action |
 |---|---|---|
 | Subscription product | `surveycam_pro` | Keep this ID. Product IDs cannot be safely renamed in the app. |
 | Paid base plan | `annual199` | Active, yearly, India price ₹199/year. |
+| Monthly base plan | `monthly25` | Active from 8 Oct 2026, 175 countries/regions, ₹25/month in India, auto-renewing, no trial. Higher-price markets use ₹49/month as the conversion anchor. |
 | Launch offer | `launch-1y-free` | Active, new customers only, one-year free trial, then the yearly price. |
 | Old incorrect plan | `annual-199` | Inactive. Do not reactivate it; it was monthly. |
 | Six-month joining window | 11 Aug 2026 to 11 Feb 2027 | On 11 Feb 2027, deactivate only `launch-1y-free` if the campaign should end. Do not deactivate `annual199`. Existing subscribers keep the terms Play already granted them. |
@@ -17,6 +26,34 @@ for the exact track you are using.
 The offer is **one free year for customers who join during the six-month
 campaign**. Google Play does not make every country literally ₹199; it creates
 local-currency prices that must be reviewed in the base plan.
+
+## Monthly plan setup
+
+The app now lists the eligible yearly option and the `monthly25` base plan when
+Google Play returns them. The yearly launch offer stays selected initially;
+users may choose Monthly before checkout. Prices and renewal periods come from
+Google Play. Existing subscribers manage their subscription in Google Play;
+adding a plan does not change their trial or create a second purchase.
+
+The Console setup is saved and Active in all 175 supported subscription regions.
+India is INR 25.00/month. Other markets use a ₹25 conversion anchor, except the
+US, UK, EU, Australia, New Zealand, Canada, Japan, South Korea, Singapore,
+Hong Kong, Taiwan, Macao, Israel, Norway, Iceland, Switzerland, Liechtenstein,
+Monaco, San Marino, Vatican City and Gulf countries, which use a ₹49 anchor.
+Play applies local conversion, rounding, minimums and tax rules; these anchors
+are not literal currency guarantees. Examples: US USD 0.49, UK GBP 0.49,
+Canada CAD 0.69, Australia AUD 0.79, UAE AED 1.99/month.
+
+The owner selected **Charge immediately** for customer base-plan/offer changes.
+Grace period is seven days; automatic account hold is 53 days; resubscribe is
+allowed. New monthly purchases have no trial and are charged at checkout.
+The existing annual launch trial stays Active and keeps its original terms.
+The app directs existing subscribers to Google Play to manage their subscription;
+it does not implement an in-app switch between the plans.
+
+The entitlement API accepts both base plans. Version 2.0.22 (51) includes the
+plan chooser and secure server verification. Complete real-device checkout,
+restore, cancellation and expiry QA in closed testing before production release.
 
 ## Change the subscription later
 

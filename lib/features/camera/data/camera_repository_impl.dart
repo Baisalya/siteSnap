@@ -285,9 +285,10 @@ class CameraRepositoryImpl implements CameraRepository {
         return;
       }
       try {
-        // Keep ownership of Stop across lifecycle changes. Do not use this to
-        // rebind an active Recorder: lens changes use finalized segments below.
-        await controller.startVideoRecording(enablePersistentRecording: true);
+        // Backgrounding ends this segment. A persistent Recorder can request a
+        // replacement surface while STOPPING when the Activity resumes.
+        // The native lifecycle gate preserves Finalize for the normal save path.
+        await controller.startVideoRecording(enablePersistentRecording: false);
         _lastVideoRecordingStartedAt = DateTime.now();
       } catch (e) {
         debugPrint("Error starting video recording: $e");

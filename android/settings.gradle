@@ -20,7 +20,41 @@ pluginManagement {
 plugins {
     id "dev.flutter.flutter-plugin-loader" version "1.0.0"
     id "com.android.application" version "9.1.0" apply false
+    // AGP 9.1 bundles Kotlin 2.2.10, below Flutter 3.47's 2.2.20 minimum.
+    // Upgrade the compiler classpath without applying legacy KGP to a module.
     id "org.jetbrains.kotlin.android" version "2.4.0" apply false
 }
 
 include ":app"
+
+// Use repo-owned, built-in-Kotlin build scripts for the pinned plugins that
+// still apply legacy KGP. Keep projectDir at the original package so source,
+// manifests, resources and consumer ProGuard files continue to resolve there.
+def migratedPluginBuilds = [
+    camera_android_camerax: ['0.7.1+2', 'gradle.kts'],
+    ffmpeg_kit_flutter_new_https_gpl: ['2.6.2', 'gradle'],
+    flutter_foreground_task: ['9.2.2', 'gradle'],
+    in_app_update: ['4.2.5', 'gradle'],
+    safe_device: ['1.4.1', 'gradle'],
+]
+migratedPluginBuilds.each { pluginName, migration ->
+    def pluginProject = findProject(":${pluginName}")
+    if (pluginProject == null) {
+        throw new GradleException("Missing migrated Flutter plugin: ${pluginName}")
+    }
+    def pluginPubspec = new File(pluginProject.projectDir.parentFile, 'pubspec.yaml')
+    def versionMatch = pluginPubspec.text =~ /(?m)^version:\s*([^\s#]+)/
+    if (!versionMatch.find() || versionMatch.group(1) != migration[0]) {
+        throw new GradleException("Review android/plugin_gradle/${pluginName}.${migration[1]} for the new plugin version before building")
+    }
+    def migratedBuildFile = file("plugin_gradle/${pluginName}.${migration[1]}")
+    pluginProject.buildFileName = pluginProject.projectDir.toPath()
+        .relativize(migratedBuildFile.toPath()).toString()
+}
+
+def billingProject = project(':in_app_purchase_android')
+def billingPubspec = new File(billingProject.projectDir.parentFile, 'pubspec.yaml')
+def billingVersion = billingPubspec.text =~ /(?m)^version:\s*([^\s#]+)/
+if (!billingVersion.find() || billingVersion.group(1) != '0.5.3') {
+    throw new GradleException('Review android/billing_patch for the new in_app_purchase_android version before building')
+}

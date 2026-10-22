@@ -4,6 +4,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:surveycam/features/camera/application/camera_session_queue.dart';
 
 void main() {
+  test('quick resume cannot discard a recording lifecycle Stop', () {
+    final latch = RecordingLifecycleStopLatch();
+    latch.observe(isResumed: false, recordingMayBeActive: true);
+    latch.observe(isResumed: true, recordingMayBeActive: true);
+    expect(latch.takePendingStop(), isTrue);
+    expect(latch.takePendingStop(), isFalse);
+  });
+
+  test(
+      'idle transitions do not request Stop, and a later interruption survives',
+      () {
+    final latch = RecordingLifecycleStopLatch();
+    latch.observe(isResumed: false, recordingMayBeActive: false);
+    expect(latch.takePendingStop(), isFalse);
+    latch.observe(isResumed: false, recordingMayBeActive: true);
+    expect(latch.takePendingStop(), isTrue);
+    latch.observe(isResumed: false, recordingMayBeActive: true);
+    expect(latch.takePendingStop(), isTrue);
+  });
+
   test('switch finalization cannot overlap Stop or background disposal',
       () async {
     final queue = CameraSessionQueue();

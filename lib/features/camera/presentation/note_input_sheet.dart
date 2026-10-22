@@ -1,17 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:surveycam/core/monetization/premium_feature.dart';
-import 'package:surveycam/core/monetization/premium_access_gate.dart';
-import 'package:surveycam/core/monetization/premium_policy.dart';
 import 'package:surveycam/core/services/location_service.dart';
 import 'package:surveycam/features/camera/presentation/camera_settings_provider.dart';
 import 'package:surveycam/features/overlay/domain/WatermarkPosition.dart';
 import 'package:surveycam/features/overlay/domain/overlay_settings.dart';
+import 'package:surveycam/features/overlay/domain/saved_note.dart';
 import 'package:surveycam/features/overlay/presentation/overlay_preview_state.dart';
 import 'package:surveycam/features/overlay/presentation/overlay_settings_provider.dart';
 import 'package:surveycam/features/overlay/presentation/saved_notes_provider.dart';
 
 import 'overlay_configuration_screen.dart';
+import 'note_history_section.dart';
 
 class NoteInputSheet extends ConsumerStatefulWidget {
   const NoteInputSheet({super.key});
@@ -26,6 +25,7 @@ class _NoteInputSheetState extends ConsumerState<NoteInputSheet> {
   late TextEditingController locationController;
   late TextEditingController extraNoteController;
   bool _extraNoteHasText = false;
+  bool _submitting = false;
 
   @override
   void initState() {
@@ -70,16 +70,6 @@ class _NoteInputSheetState extends ConsumerState<NoteInputSheet> {
     return lines.skip(1).join('\n').trim();
   }
 
-  String _historyExtraNoteText(String value) {
-    final normalized = value.trim();
-    if (normalized.isEmpty) return '';
-
-    final extraNote = _extraNoteFromWatermark(normalized);
-    if (extraNote.isNotEmpty) return extraNote;
-
-    return normalized;
-  }
-
   String _composeWatermarkText() {
     final location = _truncate(
       locationController.text.trim(),
@@ -103,13 +93,10 @@ class _NoteInputSheetState extends ConsumerState<NoteInputSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final notes = ref.watch(savedNotesProvider);
     final position = ref.watch(
       overlayPreviewProvider.select((value) => value.position),
     );
     final overlaySettings = ref.watch(overlaySettingsProvider);
-    final canUseSavedTemplates =
-        ref.watch(premiumPolicyProvider).canUse(PremiumFeature.savedTemplates);
 
     ref.listen(cameraSettingsProvider, (previous, next) {
       if (previous?.autoFetchLocation == true &&
@@ -121,10 +108,12 @@ class _NoteInputSheetState extends ConsumerState<NoteInputSheet> {
       }
     });
 
-    final recent = canUseSavedTemplates ? notes.take(3).toList() : const [];
-    final allNotes = canUseSavedTemplates ? notes : const [];
-
     return Container(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height -
+            MediaQuery.paddingOf(context).top -
+            12,
+      ),
       decoration: BoxDecoration(
         color: const Color(0xFF1A1A1A),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
@@ -139,78 +128,79 @@ class _NoteInputSheetState extends ConsumerState<NoteInputSheet> {
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // ───── STICKY HEADER ─────
-          _buildHeader(context),
+      child: Material(
+        color: Colors.transparent,
+        child: LayoutBuilder(builder: (context, constraints) {
+          final compact = constraints.maxHeight < 360;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // ───── STICKY HEADER ─────
+              if (!compact) _buildHeader(context),
 
-          Flexible(
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // ───── SEARCH / INPUT SECTION ─────
-                  _buildSectionLabel("WATERMARK TEXT"),
-                  const SizedBox(height: 12),
-                  _buildSearchInput(context),
+              Flexible(
+                key: const ValueKey('watermark-scroll-content'),
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (compact) _buildHeader(context),
+                      // ───── SEARCH / INPUT SECTION ─────
+                      _buildSectionLabel("WATERMARK TEXT"),
+                      const SizedBox(height: 12),
+                      _buildSearchInput(context),
 
-                  const SizedBox(height: 24),
-
-                  // ───── POSITION SELECTOR ─────
-                  _buildSectionLabel("POSITION ON IMAGE"),
-                  const SizedBox(height: 12),
-                  _buildPositionSelector(position),
-
-                  const SizedBox(height: 24),
-
-                  _buildSectionLabel("BRAND WATERMARK"),
-                  const SizedBox(height: 12),
-                  _buildBrandSelector(overlaySettings),
-
-                  const SizedBox(height: 24),
-
-                  _buildSettingsShortcut(context),
-
-                  const SizedBox(height: 24),
-
-                  // ───── RECENT / SAVED NOTES ─────
-                  if (!canUseSavedTemplates) ...[
-                    _buildSavedTemplatesProGate(),
-                    const SizedBox(height: 20),
-                  ],
-                  if (recent.isNotEmpty) ...[
-                    _buildSectionLabel("RECENTLY USED"),
-                    const SizedBox(height: 12),
-                    _buildRecentNotes(recent),
-                    const SizedBox(height: 24),
-                  ],
-
-                  if (allNotes.isNotEmpty) ...[
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        _buildSectionLabel("SAVED NOTES"),
-                        Text("${allNotes.length} total",
-                            style: const TextStyle(
-                                color: Colors.white24, fontSize: 11)),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    _buildSavedNotesList(allNotes),
-                  ],
-
-                  const SizedBox(height: 20),
-                ],
+                      const SizedBox(height: 16),
+                      NoteHistorySection(
+                        key: const ValueKey('watermark-note-history'),
+                        noteController: extraNoteController,
+                        onSelected: _useNote,
+                      ),
+                      const SizedBox(height: 12),
+                      Theme(
+                        key: const ValueKey('watermark-appearance'),
+                        data: Theme.of(context)
+                            .copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          tilePadding:
+                              const EdgeInsets.symmetric(horizontal: 12),
+                          childrenPadding:
+                              const EdgeInsets.fromLTRB(0, 8, 0, 12),
+                          leading: const Icon(Icons.tune_rounded,
+                              color: Colors.blueAccent),
+                          title: const Text('Appearance & branding',
+                              style:
+                                  TextStyle(color: Colors.white, fontSize: 15)),
+                          collapsedIconColor: Colors.white54,
+                          iconColor: Colors.white70,
+                          children: [
+                            _buildSectionLabel('POSITION ON IMAGE'),
+                            const SizedBox(height: 12),
+                            _buildPositionSelector(position),
+                            const SizedBox(height: 20),
+                            _buildSectionLabel('BRAND WATERMARK'),
+                            const SizedBox(height: 12),
+                            _buildBrandSelector(overlaySettings),
+                            const SizedBox(height: 16),
+                            _buildSettingsShortcut(context),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      if (compact) _buildBottomAction(context),
+                    ],
+                  ),
+                ),
               ),
-            ),
-          ),
 
-          // ───── FIXED BOTTOM ACTION ─────
-          _buildBottomAction(context),
-        ],
+              // ───── FIXED BOTTOM ACTION ─────
+              if (!compact)
+                SafeArea(top: false, child: _buildBottomAction(context)),
+            ],
+          );
+        }),
       ),
     );
   }
@@ -741,107 +731,6 @@ class _NoteInputSheetState extends ConsumerState<NoteInputSheet> {
     );
   }
 
-  Widget _buildSavedTemplatesProGate() {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-      decoration: BoxDecoration(
-        color: Colors.blueAccent.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.note_alt_rounded, color: Colors.blueAccent),
-          const SizedBox(width: 10),
-          const Expanded(
-            child: Text(
-              'Unlock saved templates with a rewarded ad or SurveyCam Pro.',
-              style: TextStyle(color: Colors.white70, fontSize: 12),
-            ),
-          ),
-          TextButton(
-            onPressed: () => requestPremiumFeatureAccess(
-              context: context,
-              ref: ref,
-              feature: PremiumFeature.savedTemplates,
-            ),
-            child: const Text('Unlock'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRecentNotes(List<dynamic> recent) {
-    return SizedBox(
-      height: 44,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: recent.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (context, i) {
-          return ActionChip(
-            label: Text(
-              _historyExtraNoteText(recent[i].text)
-                  .replaceAll(RegExp(r'\s*\r?\n\s*'), '  |  '),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            onPressed: () => _useNote(recent[i]),
-            backgroundColor: Colors.white,
-            labelStyle: const TextStyle(
-                color: Colors.black87,
-                fontSize: 13,
-                fontWeight: FontWeight.w600),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            side: BorderSide.none,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildSavedNotesList(List<dynamic> allNotes) {
-    return SizedBox(
-      height: allNotes.length > 3 ? 260.0 : allNotes.length * 72.0,
-      child: ListView.builder(
-        physics: const BouncingScrollPhysics(),
-        itemCount: allNotes.length,
-        itemBuilder: (context, i) {
-          final note = allNotes[i];
-          return Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.03),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: ListTile(
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              title: Text(
-                _historyExtraNoteText(note.text),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontSize: 14),
-              ),
-              trailing: IconButton(
-                icon: const Icon(Icons.delete_outline_rounded,
-                    color: Colors.redAccent, size: 20),
-                onPressed: () =>
-                    ref.read(savedNotesProvider.notifier).deleteNote(note.id),
-              ),
-              onTap: () => _useNote(note),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   Widget _buildBottomAction(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(20),
@@ -853,7 +742,7 @@ class _NoteInputSheetState extends ConsumerState<NoteInputSheet> {
         width: double.infinity,
         height: 56,
         child: ElevatedButton(
-          onPressed: _submitNote,
+          onPressed: _submitting ? null : _submitNote,
           style: ElevatedButton.styleFrom(
             backgroundColor: Colors.blueAccent,
             foregroundColor: Colors.white,
@@ -867,8 +756,12 @@ class _NoteInputSheetState extends ConsumerState<NoteInputSheet> {
             children: [
               Icon(Icons.check_circle_rounded),
               SizedBox(width: 12),
-              Text("Apply Configuration",
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              Flexible(
+                child: Text("Apply Configuration",
+                    textAlign: TextAlign.center,
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
             ],
           ),
         ),
@@ -913,27 +806,35 @@ class _NoteInputSheetState extends ConsumerState<NoteInputSheet> {
   }
 
   Future<void> _submitNote() async {
+    if (_submitting) return;
+    setState(() => _submitting = true);
     final value = _composeWatermarkText();
-    final extraNote = extraNoteController.text.trim();
-    if (value.isNotEmpty) {
-      final canSaveTemplate =
-          ref.read(premiumPolicyProvider).canUse(PremiumFeature.savedTemplates);
-      if (extraNote.isNotEmpty && canSaveTemplate) {
+    final extraNote =
+        _truncate(extraNoteController.text.trim(), _maxExtraNoteCharacters);
+    try {
+      // Basic recent history is free; only advanced history tools need Pro.
+      if (extraNote.isNotEmpty) {
         await ref.read(savedNotesProvider.notifier).addNote(extraNote);
       }
+      if (!mounted) return;
       final overlay = ref.read(overlayPreviewProvider);
       ref.read(overlayPreviewProvider.notifier).state =
           overlay.copyWith(note: value);
+      Navigator.pop(context);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Could not save your note. Please try again.'),
+      ));
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
-    if (mounted) Navigator.pop(context);
   }
 
-  void _useNote(dynamic note) {
-    ref.read(savedNotesProvider.notifier).markAsUsed(note);
-    extraNoteController.text = _historyExtraNoteText(note.text);
-    final value = _composeWatermarkText();
-    final overlay = ref.read(overlayPreviewProvider);
-    ref.read(overlayPreviewProvider.notifier).state =
-        overlay.copyWith(note: value);
+  void _useNote(SavedNote note) {
+    extraNoteController.text = _truncate(note.text, _maxExtraNoteCharacters);
+    extraNoteController.selection = TextSelection.collapsed(
+      offset: extraNoteController.text.length,
+    );
   }
 }

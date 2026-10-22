@@ -4,14 +4,16 @@ SurveyCam is a Flutter mobile app for capturing proof-based photos and videos wi
 
 ## Current Position
 
-SurveyCam is planned as a free Play Store launch first. The codebase now includes a lightweight premium-ready structure so future monetization can be added with less rework.
+SurveyCam includes Google Play Billing with server-verified Pro entitlement. The checked-in default remains free-launch mode; the owner-authorized Play release script explicitly builds secure paid bundles.
 
 Current mode:
 
-- Free for all users
-- Premium features prepared behind a central policy
-- No Google Play Billing dependency added yet
-- App size kept smaller by avoiding heavy monetization code until needed
+- Premium gates remain centralized in `PremiumPolicy`.
+- Play subscription: `surveycam_pro`, yearly `annual199` and monthly `monthly25`.
+- Annual launch offer: one free year, then the localized annual renewal price.
+- Monthly: no trial, India ₹25/month; higher-price markets use a ₹49 conversion anchor.
+- Version 2.0.22 (51) is in review for Alpha closed testing, with managed publishing on. Production remains 2.0.21 (50).
+- Current validation and release details are recorded in [LOGBOOK.md](LOGBOOK.md).
 
 ## Core Features
 
@@ -49,7 +51,7 @@ lib/core/monetization/premium_policy.dart
 lib/core/monetization/premium_feature.dart
 ```
 
-The app currently uses free launch mode. When monetization is added later, connect Google Play Billing entitlement to the premium policy and then disable free launch mode.
+The source default uses free launch mode. Secure Play builds disable it explicitly and use the live purchase-verification API; they do not trust local purchase data alone. Complete real-device closed-test purchase/restore QA before promoting the tested AAB to production.
 
 ## Project Folders
 
@@ -94,15 +96,9 @@ Run tests:
 flutter test
 ```
 
-## Future Monetization Checklist
+## Next release steps
 
-When SurveyCam is ready for paid features:
-
-1. Create a product or subscription in Google Play Console.
-2. Add a billing package such as `in_app_purchase`.
-3. Implement purchase, restore, and entitlement checks.
-4. Connect entitlement status to `premiumPolicyProvider`.
-5. Change free launch mode to paid-gated mode.
-6. Add an Upgrade to Pro screen or dialog.
-7. Test with Play Console license testers.
-8. Release through internal testing before production.
+1. After Google review, publish the approved Alpha changes; managed publishing is on.
+2. Test monthly/yearly checkout, purchase, restore, cancellation and expiry with Play license testers.
+3. Complete real-device camera, video, gallery and PDF checks.
+4. Promote the exact tested AAB to production after closed-test QA passes.

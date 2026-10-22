@@ -95,6 +95,8 @@ class CameraViewModel extends StateNotifier<CameraState>
   // controller while the repository is disposing the same native session.
   Future<void> _lifecycleQueue = Future<void>.value();
   final CameraSessionQueue _sessionQueue = CameraSessionQueue();
+  final RecordingLifecycleStopLatch _lifecycleRecordingStop =
+      RecordingLifecycleStopLatch();
   int _lifecycleGeneration = 0;
   AppLifecycleState _latestLifecycleState = AppLifecycleState.resumed;
 
@@ -572,6 +574,12 @@ class CameraViewModel extends StateNotifier<CameraState>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final appState = state;
     _latestLifecycleState = appState;
+    _lifecycleRecordingStop.observe(
+      isResumed: appState == AppLifecycleState.resumed,
+      recordingMayBeActive: this.state.isRecording ||
+          _nativeRecordingStarted ||
+          _startRecordingInFlight,
+    );
     final generation = ++_lifecycleGeneration;
     debugPrint("AppLifecycleState: $appState");
 
@@ -597,6 +605,13 @@ class CameraViewModel extends StateNotifier<CameraState>
     int generation,
   ) async {
     if (!mounted || generation != _lifecycleGeneration) return;
+
+    // Native onPause has already requested Stop. Even if a quick resume made
+    // inactive/paused handlers stale, consume the buffered Finalize and save.
+    if (_lifecycleRecordingStop.takePendingStop()) {
+      await _stopVideoRecordingInternal();
+      if (!mounted || generation != _lifecycleGeneration) return;
+    }
 
     if (appState == AppLifecycleState.inactive) {
       final controller = state.controller;

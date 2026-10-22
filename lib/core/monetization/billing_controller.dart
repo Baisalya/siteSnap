@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
@@ -41,7 +41,8 @@ final proMembershipBillingProvider = Provider<BillingState>((ref) {
   return ref.watch(billingControllerProvider);
 });
 
-class BillingController extends StateNotifier<BillingState> {
+class BillingController extends StateNotifier<BillingState>
+    with WidgetsBindingObserver {
   BillingController({
     required BillingClient client,
     required PurchaseVerifier verifier,
@@ -52,6 +53,7 @@ class BillingController extends StateNotifier<BillingState> {
         _storage = storage,
         _now = now ?? DateTime.now,
         super(BillingState(verificationConfigured: verifier.isConfigured)) {
+    WidgetsBinding.instance.addObserver(this);
     if (_client.isSupported) {
       _purchaseSubscription = _client.purchaseStream.listen(
         (purchases) => _enqueue(() => _processPurchases(purchases)),
@@ -77,9 +79,11 @@ class BillingController extends StateNotifier<BillingState> {
   StreamSubscription<List<StorePurchase>>? _purchaseSubscription;
   Future<void> _queue = Future<void>.value();
   Future<void>? _initialization;
+  CachedEntitlement? _entitlement;
+  Timer? _entitlementTimer;
 
   Future<void> initialize() {
-    return _initialization ??= _initialize();
+    return _initialization ??= _enqueue(_initialize);
   }
 
   Future<void> _initialize() async {
@@ -90,10 +94,11 @@ class BillingController extends StateNotifier<BillingState> {
         ) ??
         false;
     if (mounted && cachedIsUsable) {
+      _trackEntitlement(cached!);
       state = state.copyWith(
         isPro: true,
         entitlementSource: EntitlementSource.cached,
-        entitlementExpiresAt: cached?.expiresAt,
+        entitlementExpiresAt: cached.expiresAt,
       );
     }
 
@@ -125,10 +130,12 @@ class BillingController extends StateNotifier<BillingState> {
       final products = await _client.queryProducts({
         PremiumConfig.proProductId,
       });
-      final product = _selectProduct(products);
+      final plans = _selectPlans(products);
+      final product = plans.firstOrNull;
       if (!mounted) return;
       state = state.copyWith(
         product: product,
+        plans: plans,
         clearProduct: product == null,
         error: product == null
             ? 'The SurveyCam Pro subscription is not available for this account or region.'
@@ -157,11 +164,10 @@ class BillingController extends StateNotifier<BillingState> {
     }
   }
 
-  BillingProduct? _selectProduct(List<BillingProduct> products) {
+  List<BillingProduct> _selectPlans(List<BillingProduct> products) {
     final candidates = products
         .where((product) => product.id == PremiumConfig.proProductId)
         .toList();
-    if (candidates.isEmpty) return null;
 
     BillingProduct? find(bool Function(BillingProduct product) predicate) {
       for (final product in candidates) {
@@ -170,7 +176,7 @@ class BillingController extends StateNotifier<BillingState> {
       return null;
     }
 
-    return find((product) =>
+    final annual = find((product) =>
             product.basePlanId == PremiumConfig.annualBasePlanId &&
             product.offerId == PremiumConfig.launchOfferId) ??
         find((product) =>
@@ -178,13 +184,35 @@ class BillingController extends StateNotifier<BillingState> {
             product.hasFreeTrial) ??
         find((product) =>
             product.basePlanId == PremiumConfig.annualBasePlanId &&
-            product.offerId == null) ??
-        candidates.first;
+            product.offerId == null);
+    // The monthly plan is sold without a trial or introductory offer.
+    final monthly = find((product) =>
+        product.basePlanId == PremiumConfig.monthlyBasePlanId &&
+        product.offerId == null &&
+        !product.hasFreeTrial);
+    return List.unmodifiable([
+      if (annual != null) annual,
+      if (monthly != null) monthly,
+    ]);
+  }
+
+  void selectPlan(String basePlanId) {
+    if (state.isPro ||
+        state.isInitializing ||
+        state.isRestoring ||
+        state.purchasePending) {
+      return;
+    }
+    final product =
+        state.plans.where((plan) => plan.basePlanId == basePlanId).firstOrNull;
+    if (product == null) return;
+    state =
+        state.copyWith(product: product, clearError: true, clearMessage: true);
   }
 
   Future<void> buyPro() async {
     await initialize();
-    if (state.purchasePending) return;
+    if (state.purchasePending || state.isPro || state.isRestoring) return;
     if (!_verifier.isConfigured) {
       state = state.copyWith(error: _verifier.configurationMessage);
       return;
@@ -226,6 +254,11 @@ class BillingController extends StateNotifier<BillingState> {
   }
 
   Future<void> restore() async {
+    await initialize();
+    await _enqueue(_restore);
+  }
+
+  Future<void> _restore() async {
     if (state.isRestoring) return;
     if (!_client.isSupported) {
       state = state.copyWith(
@@ -247,10 +280,12 @@ class BillingController extends StateNotifier<BillingState> {
         final products = await _client.queryProducts({
           PremiumConfig.proProductId,
         });
-        final product = _selectProduct(products);
+        final plans = _selectPlans(products);
+        final product = plans.firstOrNull;
         if (mounted) {
           state = state.copyWith(
             product: product,
+            plans: plans,
             clearProduct: product == null,
           );
         }
@@ -319,13 +354,15 @@ class BillingController extends StateNotifier<BillingState> {
         case StorePurchaseStatus.purchased:
         case StorePurchaseStatus.restored:
           final verification = await _verifier.verify(purchase);
-          if (!verification.isValid || !verification.isActive) {
-            if (verification.isDefinitive) {
+          final hasExpired = verification.expiresAt != null &&
+              !_now().isBefore(verification.expiresAt!);
+          if (!verification.isValid || !verification.isActive || hasExpired) {
+            if (verification.isDefinitive || hasExpired) {
               foundDefinitiveInactive = true;
             } else {
               foundTransientFailure = true;
             }
-            if (mounted) {
+            if (mounted && !foundActive) {
               state = state.copyWith(
                 purchasePending: false,
                 error: verification.message ??
@@ -337,15 +374,17 @@ class BillingController extends StateNotifier<BillingState> {
           }
 
           foundActive = true;
-          await _storage.save(CachedEntitlement(
+          final entitlement = CachedEntitlement(
             isActive: true,
             verifiedAt: _now(),
             expiresAt: verification.expiresAt,
-          ));
+          );
+          await _storage.save(entitlement);
           if (purchase.pendingCompletePurchase) {
             await _client.completePurchase(purchase);
           }
           if (mounted) {
+            _trackEntitlement(entitlement);
             state = state.copyWith(
               isPro: true,
               purchasePending: false,
@@ -359,6 +398,11 @@ class BillingController extends StateNotifier<BillingState> {
           }
       }
     }
+    // Decide after the whole batch: an old expired token must not revoke a
+    // renewed subscription verified as active in the same update.
+    if (foundDefinitiveInactive && !foundActive && !foundTransientFailure) {
+      await _revokeEntitlement();
+    }
     return _PurchaseBatchResult(
       hasActive: foundActive,
       hasTransientFailure: foundTransientFailure,
@@ -367,7 +411,13 @@ class BillingController extends StateNotifier<BillingState> {
   }
 
   Future<void> _revokeEntitlement() async {
+    _clearEntitlementState();
     await _storage.clear();
+  }
+
+  void _clearEntitlementState() {
+    _entitlementTimer?.cancel();
+    _entitlement = null;
     if (mounted) {
       state = state.copyWith(
         isPro: false,
@@ -377,9 +427,61 @@ class BillingController extends StateNotifier<BillingState> {
     }
   }
 
+  void _trackEntitlement(CachedEntitlement entitlement) {
+    _entitlementTimer?.cancel();
+    _entitlement = entitlement;
+    // The cache is inclusive at the grace boundary; expire just after it.
+    var deadline = entitlement.verifiedAt
+        .add(PremiumConfig.offlineEntitlementGrace)
+        .add(const Duration(milliseconds: 1));
+    final expiresAt = entitlement.expiresAt;
+    if (expiresAt != null && expiresAt.isBefore(deadline)) {
+      deadline = expiresAt;
+    }
+    final remaining = deadline.difference(_now());
+    _entitlementTimer = Timer(
+      remaining < const Duration(milliseconds: 1)
+          ? const Duration(milliseconds: 1)
+          : remaining,
+      _refreshEntitlement,
+    );
+  }
+
+  void _refreshEntitlement() {
+    if (!mounted) return;
+    final entitlement = _entitlement;
+    final expired = entitlement != null &&
+        !entitlement.isUsableAt(_now(), PremiumConfig.offlineEntitlementGrace);
+    if (expired) {
+      // Stop access immediately, even if verification is waiting on the network.
+      _clearEntitlementState();
+    } else if (entitlement != null) {
+      // Re-arm if the wall clock moved while the timer was waiting.
+      _trackEntitlement(entitlement);
+    }
+    unawaited(_enqueue(() async {
+      // A verification already in flight may have saved a renewed entitlement.
+      if (expired && _entitlement == null) {
+        await _storage.clear();
+      }
+      await _restore();
+    }));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshEntitlement();
+    }
+  }
+
   Future<void> _enqueue(Future<void> Function() action) {
     final completer = Completer<void>();
     _queue = _queue.catchError((_) {}).then((_) async {
+      if (!mounted) {
+        completer.complete();
+        return;
+      }
       try {
         await action();
         completer.complete();
@@ -401,6 +503,8 @@ class BillingController extends StateNotifier<BillingState> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _entitlementTimer?.cancel();
     _purchaseSubscription?.cancel();
     super.dispose();
   }

@@ -71,6 +71,7 @@ class BillingState {
     this.entitlementSource = EntitlementSource.none,
     this.entitlementExpiresAt,
     this.product,
+    this.plans = const [],
     this.message,
     this.error,
   });
@@ -84,6 +85,9 @@ class BillingState {
   final EntitlementSource entitlementSource;
   final DateTime? entitlementExpiresAt;
   final BillingProduct? product;
+
+  /// One eligible checkout option for each supported base plan.
+  final List<BillingProduct> plans;
   final String? message;
   final String? error;
 
@@ -98,6 +102,7 @@ class BillingState {
     DateTime? entitlementExpiresAt,
     bool clearEntitlementExpiresAt = false,
     BillingProduct? product,
+    List<BillingProduct>? plans,
     bool clearProduct = false,
     String? message,
     bool clearMessage = false,
@@ -117,6 +122,7 @@ class BillingState {
           ? null
           : entitlementExpiresAt ?? this.entitlementExpiresAt,
       product: clearProduct ? null : product ?? this.product,
+      plans: plans ?? this.plans,
       message: clearMessage ? null : message ?? this.message,
       error: clearError ? null : error ?? this.error,
     );

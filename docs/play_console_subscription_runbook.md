@@ -2,7 +2,21 @@
 
 This setup lets the trial change in Google Play Console without publishing an
 app update. The app reads the active `annual199` subscription offer from Google
-Play and falls back to any active free-trial offer on that base plan.
+Play and falls back to an eligible active free-trial offer on that base plan.
+The server must allow the selected offer ID before activation.
+
+## Current status — 8 October 2026
+
+`monthly25` is Active in 175 regions, no trial: India ₹25/month, higher-price
+markets use INR49 as the conversion anchor, others INR25. Customer plan changes
+use **Charge immediately**. `annual199` and `launch-1y-free` remain Active.
+The server accepts both base plans and currently allows only `launch-1y-free`
+as an offer. Add and test a new offer in the API allowlist before activating
+either future draft below; changing Console alone is insufficient.
+
+Version **2.0.22 (51)** is in review for Alpha closed testing. Managed publishing
+is on, so publish the approved Alpha changes after review. Production remains
+**2.0.21 (50)**. See `../LOGBOOK.md` for validation and artifact details.
 
 ## Prepared offers
 
@@ -41,26 +55,20 @@ All three offers belong to subscription `surveycam_pro`, yearly base plan
 - Deactivating an offer affects only new purchases. Anyone who already started
   a one-year or two-month trial keeps the trial terms they accepted.
 - Do not deactivate the `annual199` base plan. Only switch its offers.
-- Trial activation/deactivation does not require an app update.
-- Before a production monetization release, configure the HTTPS purchase
-  verification endpoint. Local Play verification is only acceptable for a
-  closed/license-testing build.
+- Trial activation/deactivation can use the existing app's offer fallback,
+  but the API allowlist must accept the newly selected offer first.
+- The HTTPS purchase-verification endpoint is live. Keep local verification
+  disabled in closed-test artifacts intended for promotion to production.
 
 ## Closed-test build flags
 
-Use these only for the closed testing bundle:
-
-```text
---dart-define=SURVEYCAM_FREE_LAUNCH_MODE=false
---dart-define=SURVEYCAM_ALLOW_LOCAL_PLAY_VERIFICATION=true
-```
-
-For production, omit the local-verification flag and provide:
+Use the same secure settings for closed testing and its promoted production artifact:
 
 ```text
 --dart-define=SURVEYCAM_FREE_LAUNCH_MODE=false
 --dart-define=SURVEYCAM_ALLOW_LOCAL_PLAY_VERIFICATION=false
 --dart-define=SURVEYCAM_PURCHASE_VERIFICATION_URL=https://baisalya-entitlement-api.baishalya1999.workers.dev/v1/google-play/verify
+--dart-define=SURVEYCAM_PRO_MONTHLY_BASE_PLAN_ID=monthly25
 ```
 
 Use `tool/build_play_subscription_release.ps1` so the closed-test and promoted
@@ -88,6 +96,6 @@ Pro entitlement whenever a locked Pro feature is opened.
    Pro restores correctly. Cancel the test subscription in Google Play and
    confirm the entitlement refreshes after Play reports the change.
 
-The version 40 Alpha artifact is ARM64-only to keep the browser upload small;
-version 39 remains in the same release as a fallback for other device ABIs.
-Do not promote this mixed closed-test release to production.
+Historical note: the old version 40/39 mixed Alpha release was not suitable for
+production promotion. Current candidate 51 supersedes that old instruction;
+promote only the exact current candidate after its device QA passes.

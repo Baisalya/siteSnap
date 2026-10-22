@@ -24,13 +24,14 @@ subprojects {
                         targetCompatibility JavaVersion.VERSION_17
                     }
                 }
-                if (it.hasProperty('kotlinOptions')) {
-                    kotlinOptions {
-                        jvmTarget = '17'
-                    }
-                }
                 if (project.name != 'app' && it.hasProperty('namespace') && it.namespace == null) {
                     it.namespace = project.group
+                }
+            }
+            def kotlinExtension = project.extensions.findByName('kotlin')
+            if (kotlinExtension != null) {
+                kotlinExtension.compilerOptions {
+                    jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
                 }
             }
         }
@@ -58,6 +59,8 @@ subprojects { cameraProject ->
                 exclude 'io/flutter/plugins/camerax/VideoCaptureProxyApi.java'
                 exclude 'io/flutter/plugins/camerax/ImageCaptureProxyApi.java'
                 exclude 'io/flutter/plugins/camerax/CameraControlProxyApi.java'
+                exclude 'io/flutter/plugins/camerax/PendingRecordingProxyApi.java'
+                exclude 'io/flutter/plugins/camerax/RecordingProxyApi.java'
                 srcDir rootProject.file('camerax_patch')
             }
             cameraProject.android.sourceSets.test.java.srcDir rootProject.file('camerax_patch_test')
@@ -78,4 +81,26 @@ subprojects { cameraProject ->
 
 tasks.register("clean", Delete) {
     delete rootProject.layout.buildDirectory
+}
+
+// A Play v45 crash showed a duplicate Billing product-query callback replying
+// twice to one Pigeon message. Patch only that native handler in pinned 0.5.3.
+subprojects { billingProject ->
+    if (billingProject.name == 'in_app_purchase_android') {
+        billingProject.pluginManager.withPlugin('com.android.library') {
+            billingProject.android.sourceSets.main.java {
+                exclude 'io/flutter/plugins/inapppurchase/MethodCallHandlerImpl.java'
+                srcDir rootProject.file('billing_patch')
+            }
+            billingProject.android.sourceSets.test.kotlin.directories.add(
+                rootProject.file('billing_patch_test').absolutePath
+            )
+            billingProject.android.sourceSets.test.java {
+                // The upstream test Log stub omits getStackTraceString,
+                // which the synchronous Billing failure path calls.
+                exclude 'android/util/Log.java'
+                srcDir rootProject.file('billing_patch_test')
+            }
+        }
+    }
 }

@@ -21,6 +21,18 @@ import io.flutter.view.TextureRegistry
 import io.flutter.plugins.camerax.SiteSnapRealtimeOverlayController
 
 class MainActivity : FlutterActivity() {
+    // SurveyCam uses its manifest label/icon in Recents and does not need a
+    // dynamic task description. Android's window color callbacks and Flutter's
+    // application-switcher description otherwise publish it synchronously to
+    // system_server. Play's Android 14 startup ANR blocked in that Binder call
+    // from FlutterActivity.onCreate -> PhoneWindow.setStatusBarColor.
+    // Keep the actual window updates, but omit this optional Recents metadata
+    // RPC (including subsequent SystemChrome updates). Posting it to the main
+    // thread later would only move the same unbounded wait to another frame.
+    override fun setTaskDescription(taskDescription: ActivityManager.TaskDescription?) {
+        // Android retains the task's manifest-backed label and launcher icon.
+    }
+
     private val localEnvironmentChannel = "surveycam/local_environment"
     private val realtimeOverlayChannelName = "surveycam/realtime_video_overlay"
     private val sensorReadTimeoutMs = 1200L

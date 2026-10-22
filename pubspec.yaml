@@ -2,10 +2,11 @@ name: surveycam
 description: "A camera app for capturing photos with location and geo-tagging features."
 publish_to: 'none'
 
-version: 2.0.19+48
+version: 2.0.23+53
 
 environment:
   sdk: '>=3.2.5 <4.0.0'
+  flutter: '>=3.47.0'
 
 dependencies:
   flutter:
@@ -18,6 +19,8 @@ dependencies:
   # 0.7.2 moved Android video capture to CameraX 1.6.0, the version in
   # production crash 2.0.10. Pin the prior CameraX 1.5.3-backed implementation.
   camera_android_camerax: 0.7.1+2
+  camera_platform_interface: ^2.13.1
+  async: ^2.13.1
   image: ^4.1.7
   path_provider: ^2.1.2
   pdf: ^3.11.3
@@ -46,7 +49,8 @@ dependencies:
 
   # Google Play subscriptions
   in_app_purchase: ^3.3.0
-  in_app_purchase_android: ^0.5.0
+  # Native single-reply guard for the Play queryProductDetailsAsync crash.
+  in_app_purchase_android: 0.5.3
 
   # Storage
   shared_preferences: ^2.2.2

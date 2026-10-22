@@ -35,6 +35,7 @@ import 'camera_zoom_hud.dart';
 import 'camera_viewmodel.dart';
 import 'capture_button.dart';
 import 'note_input_sheet.dart';
+import 'processing_bubble_layout.dart';
 
 class CameraScreen extends ConsumerStatefulWidget {
   const CameraScreen({super.key});
@@ -421,14 +422,11 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
   }
 
   Offset _defaultProcessingBubbleOffset(Size screenSize) {
-    return Offset(
-      screenSize.width - 78,
-      (screenSize.height * 0.42).clamp(96.0, screenSize.height - 170),
-    );
+    return defaultProcessingBubbleOffset(screenSize);
   }
 
   Size _processingBubbleSize(bool expanded) {
-    return expanded ? const Size(272, 172) : const Size(66, 66);
+    return processingBubbleSize(expanded);
   }
 
   Offset _clampProcessingBubbleOffset(
@@ -436,11 +434,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
     Size screenSize,
     bool expanded,
   ) {
-    final size = _processingBubbleSize(expanded);
-    return Offset(
-      offset.dx.clamp(8.0, screenSize.width - size.width - 8),
-      offset.dy.clamp(76.0, screenSize.height - size.height - 18),
-    );
+    return clampProcessingBubbleOffset(offset, screenSize, expanded);
   }
 
   Offset _offsetForBubbleExpansionChange({

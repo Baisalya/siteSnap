@@ -39,7 +39,19 @@ void main() {
 
     expect(find.byKey(const Key('pro-primary-cta')), findsOneWidget);
     expect(tester.takeException(), isNull);
-  });
+  }, skip: !PremiumConfig.freeLaunchMode);
+
+  testWidgets('paid price loading fits a compact phone', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const ProviderScope(
+      child:
+          MaterialApp(home: ProUpgradeScreen(billingOverride: BillingState())),
+    ));
+    await tester.pump();
+    expect(find.text('Loading Google Play price…'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, skip: PremiumConfig.freeLaunchMode);
 
   testWidgets('active subscriber sees professional membership details',
       (tester) async {

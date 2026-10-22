@@ -13,7 +13,8 @@ extension PremiumFeatureLabel on PremiumFeature {
         PremiumFeature.pdfReports => 'PDF proof reports',
         PremiumFeature.customBranding => 'custom branding',
         PremiumFeature.overlayColors => 'premium overlay colors',
-        PremiumFeature.savedTemplates => 'saved note templates',
+        PremiumFeature.savedTemplates =>
+          'full note history, search and favourites',
         PremiumFeature.proofVerification => 'proof verification',
       };
 }

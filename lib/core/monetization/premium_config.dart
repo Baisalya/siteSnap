@@ -1,6 +1,9 @@
 class PremiumConfig {
   const PremiumConfig._();
 
+  /// Completed rewarded ads required for one use of a single feature.
+  static const int rewardedAdsRequired = 2;
+
   /// Keep this true for production until Play Console products, restore,
   /// verification, and closed-track testing have all passed.
   static const bool freeLaunchMode = bool.fromEnvironment(
@@ -16,6 +19,11 @@ class PremiumConfig {
   static const String annualBasePlanId = String.fromEnvironment(
     'SURVEYCAM_PRO_BASE_PLAN_ID',
     defaultValue: 'annual199',
+  );
+
+  static const String monthlyBasePlanId = String.fromEnvironment(
+    'SURVEYCAM_PRO_MONTHLY_BASE_PLAN_ID',
+    defaultValue: 'monthly25',
   );
 
   static const String launchOfferId = String.fromEnvironment(

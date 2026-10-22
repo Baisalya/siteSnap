@@ -71,11 +71,12 @@ class ProcessCameraProviderProxyApi extends PigeonApiProcessCameraProvider {
       @NonNull ProcessCameraProvider pigeonInstance,
       @NonNull CameraSelector cameraSelector,
       @NonNull List<? extends UseCase> useCases) {
-    final LifecycleOwner lifecycleOwner = getPigeonRegistrar().getLifecycleOwner();
-    if (lifecycleOwner == null) {
+    final LifecycleOwner activityOwner = getPigeonRegistrar().getLifecycleOwner();
+    if (activityOwner == null) {
       throw new IllegalStateException(
           "LifecycleOwner must be set to get ProcessCameraProvider instance.");
     }
+    final LifecycleOwner lifecycleOwner = SiteSnapCameraLifecycle.forOwner(activityOwner);
 
     final List<UseCase> effectiveUseCases = withoutIdleImageAnalysis(useCases);
 

@@ -8,6 +8,22 @@ users.
 For a shorter, non-technical Play Console checklist, see
 [`owner_play_console_guide.md`](owner_play_console_guide.md).
 
+## Latest log — 8 October 2026
+
+Version **2.0.22+51** is built and submitted to **Alpha closed testing**; live
+Publishing overview shows **Changes in review**. Managed publishing is on.
+After approval, publish the Alpha changes, complete real-device QA, and promote
+the exact tested artifact to production. Production remains **2.0.21+50**.
+
+`monthly25` is Active in 175 regions: India ₹25/month; higher-price markets use
+an INR49 conversion anchor; others INR25. Google Play supplies localized prices.
+Monthly has no trial and customer plan changes use **Charge immediately**.
+The annual plan and one-year launch trial are unchanged. The live verifier now
+accepts both base plans. Full evidence: [`LOGBOOK.md`](../LOGBOOK.md) and
+[`release-51.md`](../artifacts/monthly-plan/release-51.md).
+
+The dated sections below are historical records, not the latest release status.
+
 ## AI start here: choose one action
 
 If the owner's current request does not already say what to do, ask which of
@@ -58,9 +74,260 @@ resolved without new device/Play evidence. No store rollout is performed by QA.
 
 Validation recorded 2026-09-26: analyzer clean; 198 Flutter tests, 15 native
 camera tests and 4 native background-IO tests passed. The 10 membership UI tests
-also passed with `SURVEYCAM_FREE_LAUNCH_MODE=false`. Device recording stress QA
-and a newly packaged minified release remain pending; this QA pass did not
-generate a release AAB or publish a Play release.
+also passed with `SURVEYCAM_FREE_LAUNCH_MODE=false`.
+
+### Built-in Kotlin and Billing reply guard (30 September 2026)
+
+Android now uses AGP 9 built-in Kotlin. Repo-owned build scripts in
+`android/plugin_gradle/` migrate the five pinned legacy plugins without changing
+their runtime source or editing pub cache. `settings.gradle` checks their
+versions before substituting build scripts. Keep Flutter >=3.47 and the Kotlin
+2.4.0 **apply false** compiler-classpath declaration: AGP 9.1's bundled Kotlin
+2.2.10 fails Flutter 3.47's minimum-version check. No module applies legacy KGP.
+
+A live Play Console review of **2–30 September 2026**, with data last updated
+30 September at 03:30 as displayed by Play, found five active crash clusters:
+two old v34 CameraX codec clusters, v31 FlutterJNI detach, v45 Billing duplicate
+reply, and the Recorder STOPPING cluster affecting v34/v45/v48 (**13 events,
+7 users**, last occurred 43 hours ago). These reports do not validate the
+unreleased local fixes. The Recorder lifecycle and engine-detach patches remain
+in place; their earlier device evidence is recorded below.
+
+The v45 Billing report `8f7f528139f0d5d58702999debe53370` specifically shows
+`Reply already submitted` in `queryProductDetailsAsync`. The current upstream
+0.5.3 handler also has no completion guard. `android/billing_patch/` now wraps
+the per-query callback with an atomic single-reply gate shared by success and
+synchronous failure. Purchase/restore and entitlement behavior are unchanged.
+The package is pinned at 0.5.3 and version-checked; review the patch on upgrades.
+
+The **All ANRs** active list contains two reports, both v34, one event/user each:
+
+- `ec9e87839035817b75219a12cad8b4f1`: sharing file-copy timeout, last occurred
+  17 days ago. The installed `share_plus 13.3.0` moves share-cache IO to an IO
+  dispatcher; keep the minimum package version above. Large-share device stress
+  is still required before claiming production resolution.
+- `ea9681da1e371fbbfc5086d558c382cf`: no-focused-window startup timeout, last
+  occurred 22 days ago. Its Itel/Android 14 trace still waits in system Binder
+  `setTaskDescription` during Flutter status-bar setup. No new actionable
+  app-code root cause was established. The older missing-stack report remains
+  unverified; it is not in the active list inspected today.
+
+Validation: final analyzer clean; **207 Flutter tests**, **31 camera/platform-IO
+tests**, and **48 Billing tests** (44 upstream handler tests plus 4 new
+regressions) passed. New tests cover duplicate success, error then late success,
+synchronous failure then late callback, and independent queries. The upstream
+test-only `Log` stub is supplemented with `getStackTraceString` for the failure
+case. KGP migration debug APK and final minified release APK builds passed
+without the original KGP warning. The final local release APK is
+`build/app/outputs/flutter-apk/app-release.apk` (2.0.20+49, default free-launch
+configuration); it is not the secure paid AAB required for a store rollout.
+No new physical-device QA, AAB upload, or Play rollout was performed.
+
+Additional native Billing regression command (from `android/`):
+
+```powershell
+.\gradlew.bat :in_app_purchase_android:testDebugUnitTest --tests '*SiteSnapBillingReplyTest' --tests '*MethodCallHandlerTest'
+```
+
+### Startup task-description Binder mitigation (1 October 2026)
+
+The owner requested a new **secure paid** release (annual199, existing verifier)
+and the startup mitigation, superseding the free-launch default for this AAB.
+Version is now **2.0.21+50**.
+
+The exact Itel Android 14 trace in cluster `ea9681da1e371fbbfc5086d558c382cf`
+is `FlutterActivity.onCreate -> PhoneWindow.setStatusBarColor ->
+Activity.setTaskDescription -> ActivityClient -> BinderProxy.transactNative`.
+The installed Flutter engine still invokes this window setter before API 35.
+Android's window-color callback publishes optional Recents task metadata
+synchronously, even when the color is unchanged.
+
+Source references: [installed Flutter engine's startup setter](https://github.com/flutter/flutter/blob/5f77625673248ee5846fbcaf5d3e1a3878386fd7/engine/src/flutter/shell/platform/android/io/flutter/embedding/android/FlutterActivity.java#L817)
+and [Android 14 window callback](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-14.0.0_r1/core/java/com/android/internal/policy/PhoneWindow.java#L3857).
+
+`MainActivity.setTaskDescription` now deliberately omits that optional RPC.
+SurveyCam has a static manifest label/icon, so Android's default Recents identity
+is sufficient. Actual status/navigation-bar updates still execute. Runtime
+Recents title/icon/color overrides are intentionally ignored, including Flutter
+application-switcher metadata and later SystemChrome color changes. Do not
+replace this with a delayed main-thread call: that would move the same Binder
+wait into another frame. If dynamic Recents branding is added, review this policy.
+
+Regression tests exercise the real framework PhoneWindow callbacks on API 24,
+34 and 35, with unpatched Activity controls on 34/35 proving that the RPC method
+would otherwise be reached. They check that SurveyCam retains its window colors,
+omits the framework task-description method on repeated updates, and also omits
+Flutter application-switcher metadata. Run from `android/`:
+
+```powershell
+.\gradlew.bat :app:testDebugUnitTest --tests '*StartupTaskDescriptionTest' --tests '*BackgroundPlatformCallsTest'
+```
+
+This removes the app-side call found in the supplied startup ANR. It does not
+prove all system Binder waits are resolved. No Itel physical-device reproduction
+or post-release Play evidence is available; production resolution remains to be
+confirmed after rollout. The missing-stack historical ANR remains unverified.
+
+Fresh validation: analyzer clean, **207 Flutter tests**, **10 paid-mode
+membership tests**, and **15 native app tests** passed (11 startup regressions
+across API 24/34/35 plus 4 background-platform tests). The previously recorded
+27 native CameraX and 48 Billing regressions remain applicable; their source
+was not changed by this startup mitigation. No Android device stayed attached
+for a new device smoke test. Logs are under `build/startup-binder-*.log`.
+
+### Packaged release candidate: 50 (2.0.21)
+
+Built 1 October 2026 with `tool/build_play_subscription_release.ps1`, preserving
+the existing secure paid configuration: free launch disabled, local Play
+verification disabled, `surveycam_pro` / `annual199`, existing launch offer,
+public HTTPS verifier and production rewarded AdMob unit. The first build was
+interrupted by a Gradle daemon stop command; the packaging retry succeeded
+with daemon reuse disabled. No app source changed between the two attempts.
+
+- Upload file: `build/play_releases/SurveyCam-2.0.21-v50.aab`
+  (**126,654,465 bytes**, approximately 120.8 MiB).
+- SHA-256: `f78a3c2397508c2ca41229e35277dd06b61fd800e750ea09a19e2d3137469329`.
+- `bundletool 1.18.3 validate` succeeded. The manifest confirms package
+  `com.baishalya.surveycam`, version 50 / 2.0.21, minSdk 24, targetSdk 36,
+  MainActivity, SurveyCam label and the launcher icon.
+- `jarsigner` reports `jar verified`; the upload certificate matches the v49
+  release. An additional JarFile verification read and authenticated all
+  **459 signed content entries**. Standard self-signed upload-key and ZIP
+  stream-ordering diagnostics are retained in the signature log.
+- Release bytecode contains a returning `setTaskDescription` override; R8's
+  mapping retains this method in MainActivity. The original KGP warning is
+  absent from the successful build log.
+- R8 mapping: `build/play_releases/SurveyCam-2.0.21-v50-mapping.txt`.
+- Suggested store notes: `build/play_releases/SurveyCam-2.0.21-v50-release-notes.txt`.
+- Bundle validation, manifest and signature logs are saved alongside the AAB.
+  No upload, review submission or rollout was performed.
+
+### Historical physical-device failure: badd68f (27 September 2026)
+
+Do not treat commit `badd68f` as release-cleared: its minified APK reproduced the
+same `Recorder.onConfigured()` STOPPING assertion on a Motorola edge 60 stylus
+running Android 16. This QA did not generate an AAB or change any Play release.
+
+The test APK used the separate package `com.baishalya.surveycam.qa`, label
+`SurveyCam QA badd68f`, local-only version `2.0.19-qa-badd68f` / code 49, debug
+signing, and `SURVEYCAM_FREE_LAUNCH_MODE=true`. It is NOT Play version 49, and
+does not validate billing/rewarded ads. The production v48 installation and its
+data were not replaced, cleared, or uninstalled.
+
+- First cold launch returned `Status: ok`, 1682 ms Activity launch time (not a
+  camera-ready benchmark). Six non-empty QA videos were found in MediaStore,
+  including a 29.157-second recording. Rapid capture taps were exercised, but
+  some were gated while busy; six rapid cycles must not be claimed as passed.
+- The remaining fatal crash occurred at 00:09:33 IST. Logs show front-camera
+  recording, activity inactive at 00:09:26, camera/source detached at 00:09:28,
+  Dart requesting Stop at 00:09:29, and a new surface requested while the native
+  Recorder was still STOPPING at 00:09:33. `ApplicationExitInfo` independently
+  records `APP CRASH(EXCEPTION)`. Native Activity/CameraX lifecycle rebinding is
+  not serialized by the Dart session queue; this is the next investigation
+  target, not a verified complete root-cause fix.
+- Heavy tests were stopped at battery 15%, battery temperature 44 C and Android
+  thermal status 3. Repeated cold-start, controlled switch/Stop/Home stress,
+  media playback/audio/mirroring and large-share validation remain incomplete.
+- Local evidence, mapping and APK are in ignored `build/phone_stress_20260926/`.
+  APK SHA-256:
+  `6d29d8e38110afce44e4c8e76c7bfaec9f4dfe118e295d6fa2008a0894070d78`.
+  Keep raw logs/screenshots local; they may contain location/media details.
+- Fresh `flutter analyze --no-pub` and all 198 `flutter test --no-pub` tests
+  passed after recording these findings. Unit tests do not override the failed
+  physical-device gate. Final QA exit history contains the recorded exception
+  and a later background low-memory kill, with no ANR entry; that is not proof
+  that the historical ANRs are fixed.
+
+The two ambiguous Play ANRs were rechecked for the displayed last-28-day window:
+
+- `ea9681da1e371fbbfc5086d558c382cf`: v34 (2.0.12), Itel A90 / Android 14,
+  one user/event. No-focused-window trace waits in system Binder
+  `setTaskDescription`, called by FlutterActivity status-bar setup. This shows
+  where startup waited, not proof that the OS alone caused it or that it is fixed.
+- `a6de15e9a91794d45b55e1a9282d0460`: v34 (2.0.12), Tecno Camon 40 / Android 16,
+  one user/event; Play still says `Stack trace not available`. No actionable
+  app-code root cause can be established from that report.
+
+Neither report supplies evidence of recurrence on v48 in the displayed window,
+but absence of reports does not establish a fix. Separately, the Recorder crash
+cluster now lists v48 among affected versions (12 events / 7 users across the
+cluster). That connected-device failure blocked `badd68f`; see the subsequent
+targeted fix and verification below.
+
+Android diagnostic guidance:
+<https://developer.android.com/topic/performance/anrs/diagnose-and-fix-anrs>.
+Input-dispatch `nativePollOnce` signatures can be late/idle samples; slow Binder
+ANRs require system/thread evidence to distinguish app work from system delay.
+
+### STOPPING fix and targeted device verification (27 September 2026)
+
+The follow-up fix disables persistent recordings and binds CameraX through a
+native lifecycle owner. Native `onPause` requests Stop before camera teardown;
+if the Activity stops/resumes before Finalize, camera reactivation stays blocked
+until Finalize. Both regular and realtime-overlay binds use that owner. This
+does not block the Android UI thread or suppress the Recorder assertion.
+
+The Dart lifecycle Stop is latched across coalesced Home/resume notifications,
+so the finalized video still reaches the save path. The pinned
+`camera_android_camerax 0.7.1+2` adapter also fails promptly if Finalize arrives
+before Start instead of waiting forever for Start. Keep the native patches,
+adapter and tests together when upgrading the camera plugin.
+
+Device QA exposed a separate first-frame `double.clamp` error when MediaQuery
+was temporarily zero-sized. Processing-bubble bounds now handle zero/small
+windows; the final APK's startup log no longer contains that error.
+
+Verification:
+
+- `flutter analyze`: no issues. `flutter test`: **207 passed**.
+- Native regression suite: **31 passed** (27 CameraX, 4 background IO).
+- Final minified QA APK: `com.baishalya.surveycam.qa`, local-only version code
+  50 / `2.0.19-qa-lifecycle-fix`, debug signing, free-launch mode. This is NOT a
+  Play v50 release and does not test billing or real rewarded ads.
+- APK SHA-256:
+  `aba7b62af76a5eb5cc1041febb34630228d483e437f405380f81b0b13b3fffee`.
+- Motorola edge 60 stylus / Android 16, final APK installed at 15:04 IST:
+  recording/Home/resume, switch/Home, normal Stop, switch/immediate Stop, and
+  startup/Home/resume followed by a successful new recording all completed.
+  Five non-empty videos were saved: 876, 1719, 700, 566 and 500 ms. One initial
+  automation attempt failed to select video mode and is not counted as a pass.
+- Two saved samples contain 1080x1920 H.264 video and AAC audio; the switch/Home
+  sample decoded without errors. This checks media integrity, not a full
+  visual/audio-quality or front-mirroring certification.
+- Final capture log contains no new fatal exception, STOPPING assertion or
+  Flutter exception; exit history has no new crash/ANR since installation.
+  The old 00:09 crash remains in historical exit records and was not cleared.
+- Thermal state varied from 1 to 3. Long stress loops were stopped; after the
+  owner's request to proceed, only brief targeted cases were run, with Home
+  between cases. This is bounded reproduction testing, not a long soak or
+  multi-device guarantee. The two ambiguous historical Play ANRs remain
+  unverified, as do long recordings and large-share stress.
+- Production v48 and existing data were untouched. The QA app remains installed.
+  Evidence stays local under ignored `build/phone_stress_20260926/`:
+  `qa-final-logcat.log`, `qa-final-exit-info.log`, `qa-final-media.log`,
+  `stress-fixed-results.log`, `final-ui-fix-build-tests.log`, and
+  `mapping-lifecycle-final.txt`. Do not publish location-bearing logs/media.
+
+Use a secure paid AAB for the next closed release; never upload the QA APK.
+Recheck purchase/restore and rewarded-ad flows through Play before production.
+
+### Packaged release candidate: 49 (2.0.20)
+
+Built 27 September 2026 with `tool/build_play_subscription_release.ps1`, using
+secure purchase verification, free-launch disabled and the existing rewarded
+AdMob unit. Play Console showed v48 on production and alpha during this check;
+no upload, review submission or rollout was performed.
+
+- Upload file: `build/play_releases/SurveyCam-2.0.20-v49.aab` (126,654,523 bytes).
+- SHA-256: `73b957ec15462f62d35246df881a0af0c0bc73e06ff5408a18e122d23c241217`.
+- `bundletool 1.18.3 validate` succeeded; the bundle manifest confirms package
+  `com.baishalya.surveycam`, version code 49 / name 2.0.20, minSdk 24 and targetSdk
+  36. The previous AAB also declares minSdk 24; this change does not lower it.
+- Signature verification succeeded; signer matches the previous release AAB.
+  `AD_ID` permission and the production AdMob application ID are present.
+- Additional paid-mode membership UI tests: **10 passed**. Actual billing,
+  rewarded-ad delivery and Play-install smoke testing remain closed-track QA.
+- R8 mapping: `build/play_releases/SurveyCam-2.0.20-v49-mapping.txt`.
 
 ## Play Console subscription
 

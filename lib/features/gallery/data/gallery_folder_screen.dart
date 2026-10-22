@@ -9,6 +9,8 @@ import 'package:surveycam/core/monetization/premium_policy.dart';
 import 'package:surveycam/core/monetization/rewarded_feature_access.dart';
 import 'package:surveycam/core/permissions/permission_service.dart';
 import 'package:surveycam/core/services/pdf_proof_report_service.dart';
+import 'package:surveycam/core/services/pdf_report_approval.dart';
+import 'package:surveycam/features/gallery/presentation/pdf_approval_editor.dart';
 import 'package:surveycam/core/utils/thumbnail_utils.dart';
 import 'package:surveycam/features/gallery/data/sitesnap_gallery_repository.dart';
 import 'package:surveycam/features/gallery/presentation/gallery_image_viewer.dart';
@@ -132,6 +134,7 @@ class _GalleryFolderScreenState extends ConsumerState<GalleryFolderScreen>
         projectName: details.projectName,
         photoDescriptions: details.photoDescriptions,
         template: details.template,
+        approval: details.approval,
       );
       // The report has been generated: this one rewarded export is now spent,
       // even if the user dismisses the Android share sheet.
@@ -580,6 +583,7 @@ class _PdfReportDetails {
     required this.projectName,
     required this.template,
     required this.photoDescriptions,
+    this.approval,
   });
 
   final List<File> files;
@@ -587,6 +591,7 @@ class _PdfReportDetails {
   final String projectName;
   final ProofReportTemplate template;
   final Map<String, String> photoDescriptions;
+  final PdfReportApproval? approval;
 }
 
 class _PdfReportDetailsSheet extends StatefulWidget {
@@ -607,6 +612,9 @@ class _PdfReportDetailsSheetState extends State<_PdfReportDetailsSheet> {
   late final TextEditingController _projectController;
   late final Map<String, TextEditingController> _descriptionControllers;
   ProofReportTemplate _template = ProofReportTemplate.standard;
+  final _approvalDraft = PdfApprovalDraft();
+  bool _submitting = false;
+  String? _errorMessage;
 
   @override
   void initState() {
@@ -620,10 +628,21 @@ class _PdfReportDetailsSheetState extends State<_PdfReportDetailsSheet> {
     _descriptionControllers = {
       for (final file in widget.files) file.path: TextEditingController(),
     };
+    _approvalDraft.addListener(_onApprovalDraftChanged);
+  }
+
+  void _onApprovalDraftChanged() {
+    if (_errorMessage != null) {
+      setState(() {
+        _errorMessage = _approvalDraft.validationError;
+      });
+    }
   }
 
   @override
   void dispose() {
+    _approvalDraft.removeListener(_onApprovalDraftChanged);
+    _approvalDraft.dispose();
     _titleController.dispose();
     _projectController.dispose();
     for (final controller in _descriptionControllers.values) {
@@ -645,168 +664,236 @@ class _PdfReportDetailsSheetState extends State<_PdfReportDetailsSheet> {
         child: Material(
           color: const Color(0xFF171717),
           borderRadius: BorderRadius.circular(22),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.88,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
-                  child: Column(
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: Colors.white24,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.picture_as_pdf_rounded,
-                            color: Colors.amberAccent,
-                          ),
-                          const SizedBox(width: 10),
-                          const Expanded(
-                            child: Text(
-                              'PDF Proof Report',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => Navigator.pop(context),
-                            icon: const Icon(
-                              Icons.close,
-                              color: Colors.white54,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+          clipBehavior: Clip.antiAlias,
+          child: ScaffoldMessenger(
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              resizeToAvoidBottomInset: false,
+              body: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.88,
                 ),
-                Flexible(
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
-                    itemCount: 4 + widget.files.length,
-                    itemBuilder: (context, index) {
-                      if (index == 0) {
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: _ReportTextField(
-                            controller: _titleController,
-                            label: 'Report title',
-                            icon: Icons.title_rounded,
-                            textInputAction: TextInputAction.next,
-                            maxLength:
-                                PdfProofReportService.maxReportTitleCharacters,
-                          ),
-                        );
-                      }
-                      if (index == 1) {
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 14),
-                          child: _ReportTextField(
-                            controller: _projectController,
-                            label: 'Project name',
-                            icon: Icons.business_center_rounded,
-                            textInputAction: TextInputAction.next,
-                            maxLength:
-                                PdfProofReportService.maxProjectNameCharacters,
-                          ),
-                        );
-                      }
-                      if (index == 2) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                child: LayoutBuilder(
+                    builder: (context, constraints) => Column(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Text(
-                              'Template',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w800,
+                            if (constraints.maxHeight >= 240)
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(18, 14, 18, 0),
+                                child: Column(
+                                  children: [
+                                    Container(
+                                      width: 40,
+                                      height: 4,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white24,
+                                        borderRadius:
+                                            BorderRadius.circular(99),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.picture_as_pdf_rounded,
+                                          color: Colors.amberAccent,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        const Expanded(
+                                          child: Text(
+                                            'PDF Proof Report',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                        IconButton(
+                                          onPressed: () =>
+                                              Navigator.pop(context),
+                                          icon: const Icon(
+                                            Icons.close,
+                                            color: Colors.white54,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            Flexible(
+                              key: const ValueKey('pdf-report-details-scroll'),
+                              child: ListView.builder(
+                                shrinkWrap: true,
+                                padding:
+                                    const EdgeInsets.fromLTRB(18, 12, 18, 18),
+                                itemCount: 4 + widget.files.length,
+                                itemBuilder: (context, index) {
+                                  if (index == 0) {
+                                    return Padding(
+                                      padding:
+                                          const EdgeInsets.only(bottom: 10),
+                                      child: _ReportTextField(
+                                        controller: _titleController,
+                                        label: 'Report title',
+                                        icon: Icons.title_rounded,
+                                        textInputAction: TextInputAction.next,
+                                        maxLength: PdfProofReportService
+                                            .maxReportTitleCharacters,
+                                      ),
+                                    );
+                                  }
+                                  if (index == 1) {
+                                    return Padding(
+                                      padding:
+                                          const EdgeInsets.only(bottom: 14),
+                                      child: _ReportTextField(
+                                        controller: _projectController,
+                                        label: 'Project name',
+                                        icon: Icons.business_center_rounded,
+                                        textInputAction: TextInputAction.next,
+                                        maxLength: PdfProofReportService
+                                            .maxProjectNameCharacters,
+                                      ),
+                                    );
+                                  }
+                                  if (index == 2) {
+                                    return Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'Template',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        _PdfTemplateChoice(
+                                          icon: Icons.article_rounded,
+                                          title: 'Standard report',
+                                          subtitle:
+                                              'One large capture per page, full notes and verification appendix',
+                                          selected: _template ==
+                                              ProofReportTemplate.standard,
+                                          onTap: () => setState(
+                                            () => _template =
+                                                ProofReportTemplate.standard,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        _PdfTemplateChoice(
+                                          icon: Icons.grid_view_rounded,
+                                          title: 'Compact report',
+                                          subtitle:
+                                              'Up to two captures per page, full notes and verification appendix',
+                                          selected: _template ==
+                                              ProofReportTemplate.compact,
+                                          onTap: () => setState(
+                                            () => _template =
+                                                ProofReportTemplate.compact,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 16),
+                                        IgnorePointer(
+                                            ignoring: _submitting,
+                                            child: PdfApprovalEditor(
+                                                draft: _approvalDraft)),
+                                        const SizedBox(height: 16),
+                                        const Text(
+                                          'Photo descriptions',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                      ],
+                                    );
+                                  }
+                                  if (index >= 3 &&
+                                      index < 3 + widget.files.length) {
+                                    final file = widget.files[index - 3];
+                                    return Padding(
+                                      padding:
+                                          const EdgeInsets.only(bottom: 10),
+                                      child: _PhotoDescriptionField(
+                                        file: file,
+                                        controller:
+                                            _descriptionControllers[file.path]!,
+                                      ),
+                                    );
+                                  }
+                                  return const SizedBox.shrink();
+                                },
                               ),
                             ),
-                            const SizedBox(height: 8),
-                            _PdfTemplateChoice(
-                              icon: Icons.article_rounded,
-                              title: 'Standard report',
-                              subtitle:
-                                  'Large photo proof with full file details',
-                              selected:
-                                  _template == ProofReportTemplate.standard,
-                              onTap: () => setState(
-                                () => _template = ProofReportTemplate.standard,
+                            if (_errorMessage != null)
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(18, 0, 18, 10),
+                                child: Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 14, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: Colors.red.shade900
+                                        .withValues(alpha: 0.5),
+                                    border: Border.all(
+                                        color: Colors.redAccent, width: 1.5),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.error_outline_rounded,
+                                          color: Colors.redAccent, size: 20),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          _errorMessage!,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+                              child: SizedBox(
+                                width: double.infinity,
+                                height: 48,
+                                child: ListenableBuilder(
+                                    listenable: _approvalDraft,
+                                    builder: (context, _) => ElevatedButton.icon(
+                                          onPressed: _submitting ||
+                                                  _approvalDraft.busy
+                                              ? null
+                                              : _submit,
+                                          icon: const Icon(
+                                              Icons.picture_as_pdf_rounded),
+                                          label: const Text('Generate PDF'),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: Colors.amberAccent,
+                                            foregroundColor: Colors.black,
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                            ),
+                                          ),
+                                        )),
                               ),
                             ),
-                            const SizedBox(height: 8),
-                            _PdfTemplateChoice(
-                              icon: Icons.grid_view_rounded,
-                              title: 'Compact report',
-                              subtitle:
-                                  'Two-column summary for more photos per page',
-                              selected:
-                                  _template == ProofReportTemplate.compact,
-                              onTap: () => setState(
-                                () => _template = ProofReportTemplate.compact,
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            const Text(
-                              'Photo descriptions',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
                           ],
-                        );
-                      }
-                      if (index >= 3 && index < 3 + widget.files.length) {
-                        final file = widget.files[index - 3];
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: _PhotoDescriptionField(
-                            file: file,
-                            controller: _descriptionControllers[file.path]!,
-                          ),
-                        );
-                      }
-                      return const SizedBox.shrink();
-                    },
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: ElevatedButton.icon(
-                      onPressed: _submit,
-                      icon: const Icon(Icons.picture_as_pdf_rounded),
-                      label: const Text('Generate PDF'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.amberAccent,
-                        foregroundColor: Colors.black,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+                        )),
+              ),
             ),
           ),
         ),
@@ -814,7 +901,29 @@ class _PdfReportDetailsSheetState extends State<_PdfReportDetailsSheet> {
     );
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_submitting || _approvalDraft.busy) return;
+    setState(() => _errorMessage = null);
+    PdfReportApproval? approval;
+    try {
+      approval = _approvalDraft.buildApproval();
+      setState(() => _submitting = true);
+      if (approval?.stampImage != null) {
+        await _approvalDraft.storage
+            .save(approval!.companyName, approval.stampImage!);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _errorMessage = error is FormatException
+            ? error.message
+            : 'Could not save the company stamp. Please try again.';
+      });
+      _approvalDraft.triggerValidation();
+      return;
+    }
+    if (!mounted) return;
     final descriptions = <String, String>{};
     for (final entry in _descriptionControllers.entries) {
       final text = entry.value.text.trim();
@@ -831,6 +940,7 @@ class _PdfReportDetailsSheetState extends State<_PdfReportDetailsSheet> {
         projectName: _projectController.text.trim(),
         template: _template,
         photoDescriptions: descriptions,
+        approval: approval,
       ),
     );
   }

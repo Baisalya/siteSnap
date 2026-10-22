@@ -17,3 +17,19 @@ class CameraSessionQueue {
     return result.future;
   }
 }
+
+/// A fast Home/resume can supersede queued lifecycle handlers, but must never
+/// discard the obligation to save the recording that native onPause stopped.
+class RecordingLifecycleStopLatch {
+  bool _pending = false;
+
+  void observe({required bool isResumed, required bool recordingMayBeActive}) {
+    if (!isResumed && recordingMayBeActive) _pending = true;
+  }
+
+  bool takePendingStop() {
+    final pending = _pending;
+    _pending = false;
+    return pending;
+  }
+}

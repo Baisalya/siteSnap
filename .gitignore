@@ -42,3 +42,9 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Local release artifacts, generated previews, and account investigation evidence.
+/artifacts/
+/output/
+*.aab
+*.apk

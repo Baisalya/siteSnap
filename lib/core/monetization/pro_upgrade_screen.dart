@@ -70,8 +70,28 @@ class ProUpgradeScreen extends ConsumerWidget {
               trialLabel: trialLabel,
             ),
             const SizedBox(height: 18),
+            if (!billing.isPro &&
+                !PremiumConfig.freeLaunchMode &&
+                billing.plans.isNotEmpty) ...[
+              _PlanSelector(
+                plans: billing.plans,
+                selected: product,
+                onSelect: busy || !canInteract
+                    ? null
+                    : (id) => ref
+                        .read(billingControllerProvider.notifier)
+                        .selectPlan(id),
+              ),
+              const SizedBox(height: 14),
+            ],
             if (billing.isPro)
-              _MembershipDetails(billing: billing, product: product)
+              _MembershipDetails(
+                billing: billing,
+                // Store catalog options are not the account's purchased plan.
+                product: billingOverride == null || billing.plans.length > 1
+                    ? null
+                    : product,
+              )
             else if (!PremiumConfig.freeLaunchMode)
               _PriceSummary(
                 product: product,
@@ -158,7 +178,7 @@ class ProUpgradeScreen extends ConsumerWidget {
               child: const Text('Manage in Google Play'),
             ),
             const SizedBox(height: 4),
-            _LegalCopy(product: product),
+            _LegalCopy(product: billing.isPro ? null : product),
           ],
         ),
       ),
@@ -276,13 +296,18 @@ class _OfferHero extends StatelessWidget {
                         size: 27,
                       ),
                     ),
-                    const Spacer(),
-                    _HeroBadge(
-                      label: billing.isPro
-                          ? 'ACTIVE'
-                          : isLaunchOffer
-                              ? '6-MONTH LAUNCH WINDOW'
-                              : 'SURVEYCAM PRO',
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: _HeroBadge(
+                          label: billing.isPro
+                              ? 'ACTIVE'
+                              : isLaunchOffer
+                                  ? '6-MONTH LAUNCH WINDOW'
+                                  : 'SURVEYCAM PRO',
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -421,9 +446,11 @@ class _PriceSummary extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
                 SizedBox(width: 12),
-                Text(
-                  'Loading Google Play price…',
-                  style: TextStyle(color: Color(0xFFAAB7C8)),
+                Expanded(
+                  child: Text(
+                    'Loading Google Play price…',
+                    style: TextStyle(color: Color(0xFFAAB7C8)),
+                  ),
                 ),
               ],
             )
@@ -433,7 +460,9 @@ class _PriceSummary extends StatelessWidget {
                   child: _PriceColumn(
                     eyebrow: hasTrial ? 'TODAY' : 'GOOGLE PLAY PRICE',
                     price: hasTrial ? '₹0' : product!.displayPrice,
-                    detail: hasTrial ? 'for $trialLabel' : 'annual plan',
+                    detail: hasTrial
+                        ? 'for $trialLabel'
+                        : _renewalLabel(product!.renewalPeriod),
                     highlight: true,
                   ),
                 ),
@@ -451,6 +480,64 @@ class _PriceSummary extends StatelessWidget {
                 ),
               ],
             ),
+    );
+  }
+}
+
+class _PlanSelector extends StatelessWidget {
+  const _PlanSelector({
+    required this.plans,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final List<BillingProduct> plans;
+  final BillingProduct? selected;
+  final ValueChanged<String>? onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Choose your plan',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        for (final plan in plans)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Semantics(
+              selected: selected?.basePlanId == plan.basePlanId,
+              child: ListTile(
+                key: Key('pro-plan-${plan.basePlanId}'),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: BorderSide(
+                      color: selected?.basePlanId == plan.basePlanId
+                          ? const Color(0xFF72A7FF)
+                          : const Color(0xFF233851)),
+                ),
+                tileColor: const Color(0xFF101D2D),
+                enabled: onSelect != null,
+                textColor: Colors.white,
+                iconColor: const Color(0xFF72A7FF),
+                leading: Icon(selected?.basePlanId == plan.basePlanId
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_off),
+                title: Text(plan.renewalPeriod == 'P1M' ? 'Monthly' : 'Yearly'),
+                subtitle: Text(
+                  plan.hasFreeTrial
+                      ? '${_trialLabel(plan.freeTrialPeriod)} free, then ${plan.renewalPrice} ${_renewalLabel(plan.renewalPeriod)}'
+                      : '${plan.renewalPrice} ${_renewalLabel(plan.renewalPeriod)} · No free trial',
+                  style:
+                      const TextStyle(color: Color(0xFFAAB7C8), fontSize: 12),
+                ),
+                onTap:
+                    onSelect == null ? null : () => onSelect!(plan.basePlanId!),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -740,8 +827,8 @@ class _BenefitGrid extends StatelessWidget {
     ),
     (
       Icons.note_alt_rounded,
-      'Saved templates',
-      'Faster repeat field notes',
+      'Full note history',
+      'Search notes and save favourites',
     ),
     (
       Icons.verified_user_rounded,
@@ -864,7 +951,7 @@ class _PrimaryAction extends StatelessWidget {
                         ? 'Start $trialLabel free trial'
                         : product == null
                             ? 'Subscribe to Pro'
-                            : 'Subscribe for ${product!.displayPrice}';
+                            : 'Subscribe for ${product!.displayPrice} ${_renewalLabel(product!.renewalPeriod)}';
     final onPressed = billing.isPro
         ? onManage
         : PremiumConfig.freeLaunchMode
@@ -969,7 +1056,9 @@ class _LegalCopy extends StatelessWidget {
   Widget build(BuildContext context) {
     final trial = product?.hasFreeTrial == true
         ? '${_trialLabel(product!.freeTrialPeriod)} free for eligible new subscribers, then ${product!.renewalPrice} ${_renewalLabel(product!.renewalPeriod)}. '
-        : '';
+        : product == null
+            ? ''
+            : '${product!.displayPrice} charged when you subscribe, then ${product!.renewalPrice} ${_renewalLabel(product!.renewalPeriod)}. ';
     return Text(
       'Payment and eligibility are confirmed by Google Play. $trial'
       'The subscription renews automatically unless cancelled in Google Play before renewal. You keep access until the paid or trial period ends.',

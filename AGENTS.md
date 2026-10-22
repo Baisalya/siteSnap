@@ -2,20 +2,29 @@
 
 ## Product Direction
 
-SurveyCam is a GPS/time/photo proof camera app for field work. The current Play Store plan is free launch first, with premium features prepared in code so monetization can be enabled later without a large rewrite.
+SurveyCam is a GPS/time/photo proof camera app for field work. The owner has enabled secure Play subscriptions. The checked-in source default remains free-launch mode; the owner-authorized release script builds paid bundles using server verification.
 
 ## Current Premium Strategy
 
-- Keep the app free for now.
+- Preserve the free-launch source default unless explicitly instructed otherwise.
 - Premium-ready features should be gated through `PremiumPolicy`.
-- Do not add Google Play Billing until the owner is ready to monetize.
-- When monetization starts, connect purchase/subscription status to:
+- Google Play Billing, purchase/restore checks and the live entitlement API are implemented. Never enable local-only purchase verification in a promotable release.
+- Purchase/subscription status feeds:
 
 ```text
 lib/core/monetization/premium_policy.dart
 ```
 
 Set `freeLaunchMode` to `false` only after billing restore/purchase checks are implemented and tested.
+
+As of 8 October 2026, `monthly25` is Active in 175 regions: India ₹25/month,
+higher-price markets use ₹49 as the conversion anchor, and other regions ₹25.
+Monthly has no trial; customer plan/offer changes use **Charge immediately**.
+Keep `annual199` and `launch-1y-free` intact unless the owner requests changes.
+Version 2.0.22 (51) is in review for Alpha closed testing with managed publishing
+on; production remains 2.0.21 (50). Use `LOGBOOK.md` for current release evidence.
+Publish approved Alpha changes and complete real-device QA before promoting the
+same tested AAB to production. Do not rebuild solely for promotion.
 
 ## Premium Feature Candidates
 
@@ -73,18 +82,15 @@ lib/core/services/pdf_proof_report_service.dart
 
 The gallery selection toolbar exposes PDF export. It supports standard and compact report templates, lets the user edit the report title/project name, collects a separate description for each selected capture, embeds selected photo previews, includes file details, and adds a report proof ID derived from selected file hashes.
 
-The feature is currently available because `freeLaunchMode` is true, but it is checked through `PremiumFeature.pdfReports` so it can be moved behind Pro later.
+The feature is available in free-launch builds and checked through `PremiumFeature.pdfReports`. Secure paid builds use verified Pro/rewarded access through the centralized policy.
 
-## Monetization Checklist For Later
+## Monetization Release Checklist
 
-1. Create in-app product or subscription in Google Play Console.
-2. Add a billing package such as `in_app_purchase`.
-3. Implement a small billing service that can query, buy, and restore Pro entitlement.
-4. Feed entitlement into `premiumPolicyProvider`.
-5. Change `freeLaunchMode` to `false`.
-6. Add an Upgrade to Pro screen or dialog for locked features.
-7. Test with Play Console license testers.
-8. Release through internal testing before production.
+1. Preserve existing product/base-plan IDs and granted trial terms.
+2. Keep server allowlists aligned with enabled plans/offers; test lifecycle handling.
+3. Build secure paid bundles with `tool/build_play_subscription_release.ps1`.
+4. Test purchase/restore/cancel/expiry with Play license testers in closed testing.
+5. Promote the exact tested artifact to production only after device QA passes.
 
 ## Testing Expectations
 

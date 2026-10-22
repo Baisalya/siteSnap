@@ -9,6 +9,7 @@ import 'package:surveycam/features/gallery/data/sitesnap_gallery_repository.dart
 import 'package:surveycam/features/projects/data/project_storage.dart';
 import 'package:surveycam/features/projects/domain/project.dart';
 import 'package:surveycam/features/projects/presentation/project_provider.dart';
+import 'package:surveycam/core/monetization/premium_policy.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -146,7 +147,12 @@ void main() {
       isIOS: false,
     );
     final container = ProviderContainer(
-      overrides: [galleryRepositoryProvider.overrideWithValue(repository)],
+      overrides: [
+        galleryRepositoryProvider.overrideWithValue(repository),
+        premiumPolicyProvider.overrideWithValue(
+          const PremiumPolicy(freeLaunchMode: false, userHasProPurchase: true),
+        ),
+      ],
     );
     addTearDown(container.dispose);
     await container
