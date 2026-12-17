@@ -7,9 +7,123 @@ import 'package:surveycam/features/camera/data/realtime_video_overlay_bridge.dar
 import 'package:surveycam/features/overlay/domain/overlay_model.dart';
 import 'package:surveycam/features/overlay/domain/overlay_render_snapshot.dart';
 import 'package:surveycam/features/overlay/domain/overlay_settings.dart';
+import 'package:surveycam/features/overlay/presentation/video_watermark_processor.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final physical in [
+    DeviceOrientation.landscapeLeft,
+    DeviceOrientation.landscapeRight,
+  ]) {
+    for (final mirrored in [false, true]) {
+      test('front ${physical.name} start records upright HUD, mirror=$mirrored',
+          () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        const channel = MethodChannel('surveycam/realtime_video_overlay');
+        var generation = 0;
+        var enabled = false;
+        var recordingStarted = false;
+        Uint8List? uploadedPng;
+        String? uploadedOrientation;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+          switch (call.method) {
+            case 'isSupported':
+            case 'arm':
+            case 'beginHandshake':
+              return true;
+            case 'getFrameGeometry':
+              return <String, Object?>{
+                'width': 1920,
+                'height': 1080,
+                'rotationDegrees':
+                    physical == DeviceOrientation.landscapeLeft ? 180 : 0,
+                'mirrored': mirrored,
+              };
+            case 'setOverlayPng':
+              generation++;
+              uploadedPng = (call.arguments as Map)['bytes'] as Uint8List;
+              uploadedOrientation =
+                  (call.arguments as Map)['orientation'] as String;
+              return true;
+            case 'consumeLastError':
+              return null;
+            case 'setEnabled':
+              enabled = (call.arguments as Map)['enabled'] == true;
+              return enabled;
+            case 'markRecordingStarted':
+              recordingStarted = true;
+              return null;
+            case 'getStatus':
+              return <String, Object?>{
+                'armed': true,
+                'enabled': enabled,
+                'renderedFrames': recordingStarted ? 2 : 0,
+                'errorSinceEnable': false,
+                'overlayGeneration': generation,
+                'uploadedOverlayGeneration': generation,
+                'renderedOverlayGeneration': recordingStarted ? generation : 0,
+                'uploadedOverlayLayoutOrientation': uploadedOrientation,
+                'cameraTransformMode': 'cameraxBasePassThrough',
+                'dynamicScaleMode': 'none',
+              };
+          }
+          return null;
+        });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null);
+          debugDefaultTargetPlatformOverride = null;
+        });
+
+        const data = OverlayData(
+          dateTime: '01/11/2026 20:36:19',
+          latitude: 20,
+          longitude: 86,
+          altitude: 10,
+          heading: 25,
+          direction: 'NE',
+          note: 'Front landscape-start regression',
+        );
+        final bridge = RealtimeVideoOverlayBridge();
+        expect(
+          await bridge.prepare(
+            OverlayRenderSnapshot(
+              data: data,
+              settings: const OverlaySettings(),
+              orientation: physical,
+            ),
+            viewportAspectRatio: 16 / 9,
+            captureOrientation: physical == DeviceOrientation.landscapeLeft
+                ? DeviceOrientation.landscapeRight
+                : DeviceOrientation.landscapeLeft,
+            isFrontCamera: true,
+          ),
+          isTrue,
+        );
+        // Compare the actual uploaded raster against an upright GPS/logo layer
+        // on the landscape encoder canvas, not only an orientation enum.
+        final uprightPng =
+            await VideoWatermarkProcessor.generateRealtimeOverlayPng(
+          snapshot: const OverlayRenderSnapshot(
+            data: data,
+            settings: OverlaySettings(),
+            orientation: DeviceOrientation.portraitUp,
+          ),
+          width: 960,
+          height: 540,
+          viewportAspectRatio: 16 / 9,
+        );
+        expect(uploadedPng, orderedEquals(uprightPng!));
+        expect(uploadedOrientation, 'portraitUp');
+        expect(await bridge.activate(), isTrue);
+        final report = await bridge.inspectCurrentSegment();
+        expect(report.healthy, isTrue);
+        await bridge.finish();
+      });
+    }
+  }
 
   test('frame geometry accepts CameraX display metadata', () {
     final geometry = RealtimeOverlayFrameGeometry.fromMap(
@@ -1124,5 +1238,4 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     }
   });
-
 }

@@ -53,6 +53,44 @@ void main() {
     expect(tester.takeException(), isNull);
   }, skip: PremiumConfig.freeLaunchMode);
 
+  testWidgets('the open-ended Play trial shows its duration without a deadline',
+      (tester) async {
+    final product = BillingProduct(
+      id: PremiumConfig.proProductId,
+      title: 'SurveyCam Pro',
+      description: 'Professional field workflow',
+      displayPrice: '₹199.00',
+      currencyCode: 'INR',
+      basePlanId: PremiumConfig.annualBasePlanId,
+      offerId: PremiumConfig.launchOfferId,
+      offerToken: 'test-offer-token',
+      hasFreeTrial: true,
+      freeTrialPeriod: 'P2M',
+      renewalPrice: '₹199.00',
+      renewalPeriod: 'P1Y',
+      storeDetails: Object(),
+    );
+    await tester.pumpWidget(ProviderScope(
+      child: MaterialApp(
+        home: ProUpgradeScreen(
+          billingOverride: BillingState(
+            isInitializing: false,
+            storeAvailable: true,
+            verificationConfigured: true,
+            product: product,
+          ),
+        ),
+      ),
+    ));
+
+    expect(find.text('2 months free'), findsOneWidget);
+    expect(find.text('FREE TRIAL'), findsOneWidget);
+    expect(find.textContaining('Join by'), findsNothing);
+    expect(find.textContaining('limited'), findsNothing);
+  },
+      skip: PremiumConfig.freeLaunchMode ||
+          PremiumConfig.launchOfferEndsAtIso.isNotEmpty);
+
   testWidgets('active subscriber sees professional membership details',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 700));

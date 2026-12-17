@@ -83,6 +83,26 @@ tasks.register("clean", Delete) {
     delete rootProject.layout.buildDirectory
 }
 
+// OEM sensor dispatch can synchronously query DisplayManager. Use a worker
+// looper for that framework callback; only the final EventSink message uses UI.
+subprojects { sensorProject ->
+    if (sensorProject.name in ['sensors_plus', 'flutter_compass']) {
+        sensorProject.pluginManager.withPlugin('com.android.library') {
+            if (sensorProject.name == 'sensors_plus') {
+                sensorProject.android.sourceSets.main.kotlin {
+                    exclude 'dev/fluttercommunity/plus/sensors/StreamHandlerImpl.kt'
+                    srcDir rootProject.file('sensor_patch/sensors')
+                }
+            } else {
+                sensorProject.android.sourceSets.main.java {
+                    exclude 'com/hemanthraj/fluttercompass/FlutterCompassPlugin.java'
+                    srcDir rootProject.file('sensor_patch/compass')
+                }
+            }
+        }
+    }
+}
+
 // A Play v45 crash showed a duplicate Billing product-query callback replying
 // twice to one Pigeon message. Patch only that native handler in pinned 0.5.3.
 subprojects { billingProject ->

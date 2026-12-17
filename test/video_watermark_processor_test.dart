@@ -414,6 +414,61 @@ void main() {
     );
   });
 
+  test('realtime back-front-back merge never adds a legacy half turn', () {
+    for (final healthy in [true, false]) {
+      final segments = [
+        const VideoProcessingSegment(
+          path: 'back.mp4',
+          lens: CameraLensType.normal,
+          realtimeOverlayApplied: true,
+        ),
+        VideoProcessingSegment(
+          path: 'front.mp4',
+          lens: CameraLensType.front,
+          realtimeOverlayApplied: true,
+          realtimeOverlayHealthy: healthy,
+        ),
+        const VideoProcessingSegment(
+          path: 'back-again.mp4',
+          lens: CameraLensType.normal,
+          realtimeOverlayApplied: true,
+        ),
+      ];
+      // Queue persistence must retain the marker used by background merging.
+      for (final original in segments) {
+        final segment = VideoProcessingSegment.fromJson(original.toJson());
+        final correction =
+            VideoWatermarkProcessor.shouldApplyFrontCameraPortraitCorrection(
+          lens: segment.lens,
+          recordingOrientation: DeviceOrientation.portraitUp,
+          mirrored: segment.mirror,
+          realtimeOverlayApplied: segment.realtimeOverlayApplied,
+          containsCameraSwitches: segment.containsCameraSwitches,
+        );
+        expect(correction, isFalse, reason: segment.path);
+        final filter = VideoWatermarkProcessor.fitVideoInsideCanvasFilter(
+          width: 1080,
+          height: 1920,
+          rotationDegrees: 90,
+          extraHalfTurn: correction,
+        );
+        expect(filter, startsWith('transpose=clock,scale='));
+        expect('transpose='.allMatches(filter), hasLength(1));
+      }
+    }
+  });
+
+  test('mixed-lens native file never gets a front-only half turn', () {
+    expect(
+      VideoWatermarkProcessor.shouldApplyFrontCameraPortraitCorrection(
+        lens: CameraLensType.front,
+        recordingOrientation: DeviceOrientation.portraitUp,
+        containsCameraSwitches: true,
+      ),
+      isFalse,
+    );
+  });
+
   test('front camera portrait correction adds a half turn after normalization',
       () {
     expect(

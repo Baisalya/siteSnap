@@ -8,7 +8,111 @@ users.
 For a shorter, non-technical Play Console checklist, see
 [`owner_play_console_guide.md`](owner_play_console_guide.md).
 
-## Latest log — 8 October 2026
+## Current subscription configuration — 13 December 2026
+
+Play Console shows `surveycam_pro` with `annual199` and `monthly25` active.
+The annual `launch-2m-free` offer is active for eligible new customers in 175
+regions, with a two-month trial and an open-ended signup window. The earlier
+`launch-1y-free` offer is inactive for new signups. The live verifier accepts
+receipts from both offers, preserving existing one-year entitlements.
+
+The secure build prefers the active two-month offer. Its signup deadline is
+empty to match Play. See [`LOGBOOK.md`](../LOGBOOK.md) for the current Alpha
+release and its validation.
+
+## Historical Play status — 2 November 2026
+
+Owner-authorized **2.0.25 (55)** was uploaded unchanged and submitted to the
+existing **Alpha closed testing** track. Publishing overview confirms
+**Changes in review**, one change: **Closed testing - Alpha / 55 (2.0.25) /
+Start full rollout**. Google quick checks were still running at capture.
+**Managed publishing is on**; testers continue receiving v54 until Google
+approves v55 and the approved Alpha change is published. Production remains
+**53 / 2.0.23**. No production rollout was performed.
+
+After approval, publish the Alpha change within the owner's authorized scope,
+test the exact Play-delivered v55 (including purchase/restore), then obtain the
+owner's production direction before promotion. Preserve the same tested AAB.
+Review proof is in `build/play_releases/SurveyCam-2.0.25-v55-alpha-in-review.jpg`
+and `.txt`; detailed submission evidence is in [`LOGBOOK.md`](../LOGBOOK.md).
+
+## v55 artifact and QA — 2 November 2026
+
+**2.0.25+55** includes the portrait lens-switch fix, front landscape-start HUD
+fix, a guarded fast-concat correction for variable average FPS, and mitigation
+of the Play-reported OEM main-thread sensor dispatch ANR. Native sensors now
+dispatch on worker loopers and deliver guarded results on the main looper.
+Full evidence and unresolved GPU/ART ANR limits are in
+[`LOGBOOK.md`](../LOGBOOK.md). Live Console production was **53 / 2.0.23**;
+v54 is available on Alpha, while production remains v53.
+
+Analyzer clean; **274 Flutter tests passed, 2 skipped**, and **17 Android unit
+tests passed**. The signed secure candidate is
+`build/play_releases/SurveyCam-2.0.25-v55.aab` (**127,151,734 bytes**), SHA-256
+`D94898ADEE4EC62A106DFF44CFB029AF61F494A65688BA36511A3D1F97376B80`.
+Bundletool validation, manifest 55 / 2.0.25, all 459 signed content entries and
+the established upload certificate were verified. Mapping and checks are
+archived next to the bundle. The earlier before-save-review v55 build is
+superseded. The verified bundle has now been uploaded and submitted as described
+above; approval and Alpha publication remain pending.
+
+Second-device QA on M2103K19I / Android 13 confirmed installation, launch and
+fully decodable saved back-to-front video with upright GPS/branding. Motorola
+then reconnected and received QA version 55: both switch directions pass saved
+frame inspection and full video/audio decode. Stop-to-gallery was **5.123 s**
+back-to-front and **4.298 s** front-to-back, versus earlier indicative baselines
+of **11.262 s** and **13.965 s**; logs confirm stream-copy concat for both.
+These short debug checks are not a controlled performance benchmark or Play
+billing QA. After the submitted Alpha release is approved/published, check
+purchase/restore and promote the same tested AAB only under production
+authorization. Do not rebuild solely for promotion.
+
+## Orientation QA — 1 November 2026
+
+Normal front-camera recordings started directly in either landscape direction
+were reproduced on Motorola edge 60 stylus / Android 16 using installed v54:
+the scene was upright but the GPS card and watermark were rotated 180 degrees.
+The source fix now limits the front landscape HUD half-turn to portrait-start
+recordings; landscape-start clips preserve the recording-relative orientation.
+Upload and segment-health checks use the same rule. Analyzer is clean and
+**273 Flutter tests passed, 2 skipped**, including four uploaded-raster checks
+for landscape-left/right with mirroring on/off.
+
+Fixed-device QA passed with the separate `com.baishalya.surveycam.qa` debug
+package: saved front-camera video, GPS card and branding are upright in both
+landscape directions and portrait, with mirroring off. All three H.264/AAC
+clips decode completely. Mirror on/off raster checks pass automatically;
+mirror-on device playback and portrait-start transitions remain additional
+closed-track checks. Details and local evidence paths are in
+[`LOGBOOK.md`](../LOGBOOK.md).
+
+The owner requested the next release as **2.0.25+55**; see the current candidate
+above. The archived v54 AAB below does not contain this landscape-start fix
+and remains unchanged.
+
+## Latest local release — 28 October 2026
+
+Version **2.0.24+54** packages the portrait back-to-front recording fix. Realtime
+segments must not receive the legacy front-camera 180-degree correction during
+merging. The immediately preceding fix QA is reused: analyzer clean, **268 tests
+passed, 2 skipped**; focused video suite **21 passed**. The secure paid release
+script built `build/play_releases/SurveyCam-2.0.24-v54.aab` (**127,148,451 bytes**).
+Bundletool validation passed; the manifest confirms **54 / 2.0.24** and package
+`com.baishalya.surveycam`. Signature verification passed, all **459** signed
+content entries authenticated, and the upload certificate matches prior releases.
+
+SHA-256:
+`1416CEC86C0BA6FC1CA1518CEDD71BB09558FAD2556AA871EAB2B1B0511C99C1`.
+Build/verification logs, manifest, R8 mapping and release notes are saved beside
+the versioned bundle. Paid gates use the existing HTTPS verifier; local Play
+verification is disabled. Source free-launch defaults are unchanged.
+
+Real-device QA and Play upload remain pending. Use the portrait lens-switch
+checklist below before production promotion, and promote the exact tested AAB.
+See [`LOGBOOK.md`](../LOGBOOK.md) for this session's build evidence. Live Play
+status has not been rechecked; the older store state below is historical.
+
+## Historical store log — 8 October 2026
 
 Version **2.0.22+51** is built and submitted to **Alpha closed testing**; live
 Publishing overview shows **Changes in review**. Managed publishing is on.
@@ -71,6 +175,33 @@ video. Verify saved segments, audio, overlays and front mirroring. Segment-based
 switching may briefly pause capture and require background merging. Do not claim
 the system-Binder/no-focused-window or missing-stack `nativePollOnce` ANRs are
 resolved without new device/Play evidence. No store rollout is performed by QA.
+
+### Portrait lens-switch orientation regression (28 October 2026)
+
+Realtime CameraX segments already contain oriented camera pixels, GPS card and
+branding. During background merging, never apply the legacy front-camera
+portrait half-turn to a segment with `realtimeOverlayApplied=true`, including
+when its strict health check degraded. The correction remains available only
+for legacy, unmirrored, front-only portrait-up segments. Mixed-lens native files
+also remain excluded. Keep these decisions centralized in
+`VideoWatermarkProcessor.shouldApplyFrontCameraPortraitCorrection`.
+
+Before promoting the new artifact, install it from Alpha and check saved-file
+playback for each of these cases with the phone held portrait-up:
+
+1. Start on back, switch to front, then stop. Both portions, GPS card and
+   SurveyCam watermark must stay upright, with continuous playable audio.
+2. Start on back, switch to front, switch back, then stop. Check all portions.
+3. Start directly on front and stop; repeat with front-to-back switching.
+4. Repeat with front video mirroring enabled and disabled. Verify the intended
+   mirror behavior and readable overlays.
+5. Repeat switch followed immediately by Stop, Home, or lock, then resume and
+   check the finalized save. Also check both landscape orientations and
+   portrait-down to guard existing orientation behavior.
+
+Record device model/Android version, mirror setting and results. Automated
+regressions cover the merge correction decision, queue marker persistence and
+generated rotation filter; they do not establish a physical-device pass.
 
 Validation recorded 2026-09-26: analyzer clean; 198 Flutter tests, 15 native
 camera tests and 4 native background-IO tests passed. The 10 membership UI tests
@@ -336,7 +467,8 @@ no upload, review submission or rollout was performed.
 | Product ID | `surveycam_pro` | Must match `SURVEYCAM_PRO_PRODUCT_ID`. |
 | Base plan ID | `annual199` | Auto-renewing, yearly billing, available in every intended country. |
 | India base price | ₹199/year | Let Google Play create localized prices, then review them country by country. The numeric amount cannot literally be ₹199 in every currency. |
-| Launch offer ID | `launch-1y-free` | Use Play-managed **New customer acquisition** eligibility (not developer-determined), one free phase of one year, followed by the annual base plan. The intended six-month signup campaign ends 11 February 2027; deactivate only this offer then if the campaign is not extended. |
+| Current annual offer ID | `launch-2m-free` | Play-managed **New customer acquisition**, two months free followed by the annual base plan. Play has no scheduled signup deadline. |
+| Prior annual offer ID | `launch-1y-free` | Inactive for new signups. Continue verifying existing trial receipts. |
 | Grace period/account hold | Enabled | Configure these in Play Console and make the verification service return the current entitlement state. |
 | License testers | Owner plus QA accounts | Test accounts must accept the Play testing invitation. |
 
@@ -426,7 +558,8 @@ Other optional defines are:
 ```text
 SURVEYCAM_PRO_PRODUCT_ID=surveycam_pro
 SURVEYCAM_PRO_BASE_PLAN_ID=annual199
-SURVEYCAM_PRO_OFFER_ID=launch-1y-free
+SURVEYCAM_PRO_OFFER_ID=launch-2m-free
+SURVEYCAM_PRO_LAUNCH_OFFER_ENDS_AT=
 SURVEYCAM_ADMOB_REWARDED_ID=ca-app-pub-1529558529658186/7575240208
 SURVEYCAM_REQUIRED_UPDATE_GAP=2
 SURVEYCAM_REQUIRED_UPDATE_PRIORITY=4
@@ -461,8 +594,9 @@ flutter build appbundle --release `
   --dart-define=SURVEYCAM_PURCHASE_VERIFICATION_URL=https://baisalya-entitlement-api.baishalya1999.workers.dev/v1/google-play/verify `
   --dart-define=SURVEYCAM_PRO_PRODUCT_ID=surveycam_pro `
   --dart-define=SURVEYCAM_PRO_BASE_PLAN_ID=annual199 `
-  --dart-define=SURVEYCAM_PRO_OFFER_ID=launch-1y-free `
-  --dart-define=SURVEYCAM_PRO_LAUNCH_OFFER_ENDS_AT=2027-02-11T23:59:59+05:30 `
+  --dart-define=SURVEYCAM_PRO_MONTHLY_BASE_PLAN_ID=monthly25 `
+  --dart-define=SURVEYCAM_PRO_OFFER_ID=launch-2m-free `
+  '--dart-define=SURVEYCAM_PRO_LAUNCH_OFFER_ENDS_AT=' `
   --dart-define=SURVEYCAM_ADMOB_REWARDED_ID=ca-app-pub-1529558529658186/7575240208
 ```
 
@@ -477,19 +611,19 @@ URL.
 3. Verify purchase, cancellation, pending payment, restore, reinstall, expiry,
    grace period, an offline/server-error retry, rewarded access, early ad
    dismissal, no-fill, Pro ad bypass, and India/non-India behavior.
-4. Keep subscription `surveycam_pro`, base plan `annual199`, and offer
-   `launch-1y-free` active.
+4. Keep `surveycam_pro`, both active base plans (`annual199`, `monthly25`), and
+   the current eligible offer `launch-2m-free` available. Preserve verification
+   for existing `launch-1y-free` receipts.
 5. From the tested Alpha release choose **Promote release → Production**. Promote
    the same artifact; do not rebuild it with different defines.
 6. Review production countries and rollout, then send the production promotion
    for review. With Managed publishing on, publish after approval.
 
 Promotion preserves the compiled paid configuration. Eligible new customers
-see Google Play's one-year free trial at checkout, authorize the ₹0 initial
-charge and the future yearly renewal, and are charged automatically by Google
-after the trial unless they cancel. Ineligible customers see the Store-provided
-paid price. SurveyCam opens checkout when the user selects a locked Pro feature;
-it does not force a purchase dialog at app launch.
+see Google Play's two-month free trial at checkout, then renew at the annual
+price shown by Play unless they cancel. Ineligible customers see the Play
+price for the chosen plan. SurveyCam opens checkout when the user selects a
+locked Pro feature.
 
 Production promotion is a Play Console action only. Do not run Flutter tests or
 the AAB build script during promotion; use the exact Alpha artifact and its

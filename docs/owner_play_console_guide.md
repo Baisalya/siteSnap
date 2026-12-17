@@ -4,13 +4,11 @@ Use this checklist when a non-technical owner needs to manage SurveyCam in
 Google Play Console. Never upload an AAB unless the developer has labelled it
 for the exact track you are using.
 
-## Current release status — 8 October 2026
+## Current release status — 13 December 2026
 
-Version **2.0.22 (51)** is submitted for **Alpha closed testing** and is in Google
-review. Managed publishing is **on**, so publish the approved Alpha changes
-from Publishing overview after review. It is not yet available to testers.
-Production remains **2.0.21 (50)**. After real-device closed-test QA passes,
-promote the same tested AAB to production. See `../LOGBOOK.md` for build and QA evidence.
+Production is **2.0.25 (55)**. See [`LOGBOOK.md`](../LOGBOOK.md) for the latest
+Alpha status and build evidence. After real-device closed-test QA passes,
+promote the same tested bundle to production.
 
 ## Current subscription setup
 
@@ -19,13 +17,12 @@ promote the same tested AAB to production. See `../LOGBOOK.md` for build and QA 
 | Subscription product | `surveycam_pro` | Keep this ID. Product IDs cannot be safely renamed in the app. |
 | Paid base plan | `annual199` | Active, yearly, India price ₹199/year. |
 | Monthly base plan | `monthly25` | Active from 8 Oct 2026, 175 countries/regions, ₹25/month in India, auto-renewing, no trial. Higher-price markets use ₹49/month as the conversion anchor. |
-| Launch offer | `launch-1y-free` | Active, new customers only, one-year free trial, then the yearly price. |
+| Current annual offer | `launch-2m-free` | Active for eligible new customers. Two months free, followed by the yearly price shown by Play. |
+| Prior annual offer | `launch-1y-free` | Inactive for new signups. Existing subscribers keep their granted terms. |
 | Old incorrect plan | `annual-199` | Inactive. Do not reactivate it; it was monthly. |
-| Six-month joining window | 11 Aug 2026 to 11 Feb 2027 | On 11 Feb 2027, deactivate only `launch-1y-free` if the campaign should end. Do not deactivate `annual199`. Existing subscribers keep the terms Play already granted them. |
 
-The offer is **one free year for customers who join during the six-month
-campaign**. Google Play does not make every country literally ₹199; it creates
-local-currency prices that must be reviewed in the base plan.
+The two-month trial has no scheduled signup deadline. Google Play shows each
+customer their local renewal price and eligibility at checkout.
 
 ## Monthly plan setup
 
@@ -47,12 +44,12 @@ Canada CAD 0.69, Australia AUD 0.79, UAE AED 1.99/month.
 The owner selected **Charge immediately** for customer base-plan/offer changes.
 Grace period is seven days; automatic account hold is 53 days; resubscribe is
 allowed. New monthly purchases have no trial and are charged at checkout.
-The existing annual launch trial stays Active and keeps its original terms.
+Existing one-year trials retain their original terms.
 The app directs existing subscribers to Google Play to manage their subscription;
 it does not implement an in-app switch between the plans.
 
-The entitlement API accepts both base plans. Version 2.0.22 (51) includes the
-plan chooser and secure server verification. Complete real-device checkout,
+The entitlement API accepts both base plans and both annual trial offer IDs.
+Complete real-device checkout,
 restore, cancellation and expiry QA in closed testing before production release.
 
 ## Change the subscription later
@@ -60,7 +57,7 @@ restore, cancellation and expiry QA in closed testing before production release.
 | Goal | Play Console path | Safe action | Never do |
 |---|---|---|---|
 | Change yearly price | Monetize with Play → Products → Subscriptions → `surveycam_pro` → `annual199` | Edit regional prices, review the existing-subscriber choice shown by Play, save, then activate the change. | Do not create another "annual" plan just to change a price. |
-| End the free campaign | `surveycam_pro` → `annual199` → Offers → `launch-1y-free` | Deactivate the offer. The paid yearly base plan stays active. | Do not deactivate the subscription or `annual199`. |
+| End the free campaign | `surveycam_pro` → `annual199` → Offers → `launch-2m-free` | Deactivate the offer. The paid yearly base plan stays active. | Do not deactivate the subscription or `annual199`. |
 | Run a different promotion | `annual199` → Add offer | Create a new uniquely named offer, set Play-managed eligibility and its phases, save, review, activate, then ask the developer to update the app only if the offer ID changed. | Do not reuse an ID for a different promise. |
 | Pause all new Pro sales | `surveycam_pro` details | Ask the developer first. Existing purchasers, restores, and app gates must be handled before deactivation. | Do not delete products or remove entitlement checks. |
 
@@ -90,7 +87,7 @@ currency.
 | Video | Record for at least 30 seconds; the red timer advances accurately and the saved video plays fully. |
 | Video lifecycle | Test flash, front/back camera, background/resume, and stopping soon after start. No lost recording or crash. |
 | Proof output | Confirm watermark, GPS/time, selected project, gallery, PDF report, logo, and saved note templates. |
-| Subscription | New eligible tester sees one free year then the localized yearly price; purchase, restore after reinstall, cancel, pending, offline, and expiry behavior match the plan. |
+| Subscription | A new eligible tester sees two free months then the localized yearly price. Verify purchase, restore after reinstall, cancel, pending, offline, and expiry behavior. |
 
 ## Mandatory update in plain language
 

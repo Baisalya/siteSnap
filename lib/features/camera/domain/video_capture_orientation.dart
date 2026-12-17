@@ -78,11 +78,12 @@ DeviceOrientation relativeRecordingOverlayOrientation(
 /// transform, but the app-owned transparent HUD is composited in output
 /// coordinates. On this path the two coordinate spaces differ by 180 degrees.
 ///
-/// Keep the correction keyed to the *current physical orientation*, not the
-/// recording-start orientation. That preserves the already-correct portrait
-/// VIDEO path and also fixes portrait -> landscape transitions inside one
-/// recording. PHOTO/preview never call this helper.
+/// This compensates a landscape turn inside a portrait-start recording only.
+/// A clip started in landscape already has an upright landscape encoder canvas;
+/// adding this half-turn there flips only the GPS card and branding upside down.
+/// PHOTO/preview never call this helper.
 DeviceOrientation frontCameraLandscapeVideoOverlayOrientation({
+  required DeviceOrientation recordingStartPhysicalOrientation,
   required DeviceOrientation relativeOrientation,
   required DeviceOrientation physicalOrientation,
   required bool isFrontCamera,
@@ -90,7 +91,12 @@ DeviceOrientation frontCameraLandscapeVideoOverlayOrientation({
   final isPhysicalLandscape =
       physicalOrientation == DeviceOrientation.landscapeLeft ||
           physicalOrientation == DeviceOrientation.landscapeRight;
-  if (!isFrontCamera || !isPhysicalLandscape) return relativeOrientation;
+  final startedInLandscape =
+      recordingStartPhysicalOrientation == DeviceOrientation.landscapeLeft ||
+          recordingStartPhysicalOrientation == DeviceOrientation.landscapeRight;
+  if (!isFrontCamera || !isPhysicalLandscape || startedInLandscape) {
+    return relativeOrientation;
+  }
 
   switch (relativeOrientation) {
     case DeviceOrientation.portraitUp:

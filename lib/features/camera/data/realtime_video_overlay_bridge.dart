@@ -466,8 +466,8 @@ class RealtimeVideoOverlayBridge {
   }) {
     if (!_active || _updatesFrozenForStop) return;
 
-    final frontCameraChanged = isFrontCamera != null &&
-        isFrontCamera != _recordingIsFrontCamera;
+    final frontCameraChanged =
+        isFrontCamera != null && isFrontCamera != _recordingIsFrontCamera;
     if (isFrontCamera != null) {
       _recordingIsFrontCamera = isFrontCamera;
     }
@@ -691,6 +691,7 @@ class RealtimeVideoOverlayBridge {
           startOrientation == null || desiredPhysicalOrientation == null
               ? null
               : frontCameraLandscapeVideoOverlayOrientation(
+                  recordingStartPhysicalOrientation: startOrientation,
                   relativeOrientation: relativeRecordingOverlayOrientation(
                     startOrientation,
                     desiredPhysicalOrientation,
@@ -926,6 +927,7 @@ class RealtimeVideoOverlayBridge {
       snapshot.orientation,
     );
     final hudOrientation = frontCameraLandscapeVideoOverlayOrientation(
+      recordingStartPhysicalOrientation: start,
       relativeOrientation: relative,
       physicalOrientation: snapshot.orientation,
       isFrontCamera: _recordingIsFrontCamera,

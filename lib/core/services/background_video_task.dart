@@ -356,14 +356,14 @@ class VideoProcessingTaskHandler extends TaskHandler {
           VideoWatermarkProcessor.preferredOrientationForSamples(job.history);
       final frontCameraPortraitCorrectionMap = job.segments
           .map(
-            (segment) => segment.containsCameraSwitches
-                ? false
-                : VideoWatermarkProcessor
-                    .shouldApplyFrontCameraPortraitCorrection(
-                    lens: segment.lens,
-                    recordingOrientation: recordingOrientation,
-                    mirrored: segment.mirror,
-                  ),
+            (segment) => VideoWatermarkProcessor
+                .shouldApplyFrontCameraPortraitCorrection(
+              lens: segment.lens,
+              recordingOrientation: recordingOrientation,
+              mirrored: segment.mirror,
+              realtimeOverlayApplied: segment.realtimeOverlayApplied,
+              containsCameraSwitches: segment.containsCameraSwitches,
+            ),
           )
           .toList(growable: false);
       if (job.segments.length > 1 || needsMirror) {

@@ -210,6 +210,8 @@ class _OfferHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final launchDeadline =
+        isLaunchOffer ? PremiumConfig.launchOfferEndsAt : null;
     final title = switch ((
       billing.isPro,
       PremiumConfig.freeLaunchMode,
@@ -227,7 +229,7 @@ class _OfferHero extends StatelessWidget {
         : PremiumConfig.freeLaunchMode
             ? 'Try every prepared Pro feature before paid access is switched on.'
             : isLaunchOffer
-                ? 'Join during the limited launch window. Pay nothing today, then keep Pro at the Google Play renewal price.'
+                ? 'Pay nothing today, then renew at the Google Play price.'
                 : 'Organize, brand, and export trusted field evidence from one camera.';
 
     return Container(
@@ -304,7 +306,7 @@ class _OfferHero extends StatelessWidget {
                           label: billing.isPro
                               ? 'ACTIVE'
                               : isLaunchOffer
-                                  ? '6-MONTH LAUNCH WINDOW'
+                                  ? 'FREE TRIAL'
                                   : 'SURVEYCAM PRO',
                         ),
                       ),
@@ -331,9 +333,9 @@ class _OfferHero extends StatelessWidget {
                     height: 1.45,
                   ),
                 ),
-                if (isLaunchOffer && !billing.isPro) ...[
+                if (launchDeadline != null && !billing.isPro) ...[
                   const SizedBox(height: 18),
-                  _LaunchDeadline(deadline: PremiumConfig.launchOfferEndsAt),
+                  _LaunchDeadline(deadline: launchDeadline),
                 ],
               ],
             ),
@@ -374,21 +376,15 @@ class _HeroBadge extends StatelessWidget {
 class _LaunchDeadline extends StatelessWidget {
   const _LaunchDeadline({required this.deadline});
 
-  final DateTime? deadline;
+  final DateTime deadline;
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    final isOpen = deadline == null || now.isBefore(deadline!);
-    final remainingDays = deadline == null
-        ? null
-        : deadline!.difference(now).inDays.clamp(0, 9999) + 1;
-    final text = deadline == null
-        ? 'Available for a limited time'
-        : isOpen
-            ? 'Join by ${_shortDate(deadline!)}'
-                '${remainingDays == null ? '' : '  •  $remainingDays days left'}'
-            : 'Google Play confirms current offer availability';
+    final remainingDays = deadline.difference(now).inDays.clamp(0, 9999) + 1;
+    final text = now.isBefore(deadline)
+        ? 'Join by ${_shortDate(deadline)}  •  $remainingDays days left'
+        : 'Google Play confirms current offer availability';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),

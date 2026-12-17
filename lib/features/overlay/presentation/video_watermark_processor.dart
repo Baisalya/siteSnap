@@ -43,6 +43,8 @@ class VideoStreamSignature {
   final int height;
   final int level;
   final double frameRate;
+  final String videoConfigHash;
+  final String audioConfigHash;
   final int rotationDegrees;
   final bool hasAudio;
   final String audioCodec;
@@ -62,6 +64,8 @@ class VideoStreamSignature {
     required this.height,
     required this.level,
     required this.frameRate,
+    this.videoConfigHash = '',
+    this.audioConfigHash = '',
     required this.rotationDegrees,
     required this.hasAudio,
     this.audioCodec = '',
@@ -78,6 +82,7 @@ class VideoStreamSignature {
         videoTimeBase.isEmpty ||
         width <= 0 ||
         height <= 0 ||
+        !frameRate.isFinite ||
         frameRate <= 0) {
       return false;
     }
@@ -101,8 +106,20 @@ class VideoStreamSignature {
         height != other.height ||
         level != other.level ||
         rotationDegrees != other.rotationDegrees ||
-        (frameRate - other.frameRate).abs() > 0.01 ||
         hasAudio != other.hasAudio) {
+      return false;
+    }
+
+    // CameraX records variable-rate segments. Average FPS changes when a lens
+    // drops frames; concat preserves packet timestamps without re-encoding.
+    // Permit that difference only with matching encoder configuration bytes,
+    // in addition to the codec, geometry and time-base checks above.
+    if ((frameRate - other.frameRate).abs() > 0.01 &&
+        (videoConfigHash.isEmpty ||
+            videoConfigHash != other.videoConfigHash ||
+            (hasAudio &&
+                (audioConfigHash.isEmpty ||
+                    audioConfigHash != other.audioConfigHash)))) {
       return false;
     }
 
@@ -220,6 +237,8 @@ class VideoWatermarkProcessor {
         'json',
         '-show_format',
         '-show_streams',
+        '-show_data_hash',
+        'sha256',
         '-show_chapters',
         '-i',
         videoPath,
@@ -351,6 +370,8 @@ class VideoWatermarkProcessor {
         height: _parseInt(video['height']),
         level: _parseInt(video['level']),
         frameRate: frameRate,
+        videoConfigHash: _stringValue(video['extradata_hash']),
+        audioConfigHash: _stringValue(audio?['extradata_hash']),
         rotationDegrees: rotation,
         hasAudio: audio != null,
         audioCodec: _stringValue(audio?['codec_name']),
@@ -429,8 +450,16 @@ class VideoWatermarkProcessor {
     required CameraLensType lens,
     required DeviceOrientation? recordingOrientation,
     bool mirrored = false,
+    bool realtimeOverlayApplied = false,
+    bool containsCameraSwitches = false,
   }) {
-    return !mirrored &&
+    // This half-turn belongs only to the legacy raw front-camera pipeline.
+    // CameraX realtime segments already contain correctly oriented camera
+    // pixels and HUD; rotating them again during a lens-switch merge flips
+    // both upside down. Use the applied marker even if overlay health degraded.
+    return !realtimeOverlayApplied &&
+        !containsCameraSwitches &&
+        !mirrored &&
         lens == CameraLensType.front &&
         recordingOrientation == DeviceOrientation.portraitUp;
   }

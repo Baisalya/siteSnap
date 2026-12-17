@@ -10,6 +10,7 @@ import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.StatFs
 import android.provider.MediaStore
@@ -37,6 +38,8 @@ class MainActivity : FlutterActivity() {
     private val realtimeOverlayChannelName = "surveycam/realtime_video_overlay"
     private val sensorReadTimeoutMs = 1200L
     private val sensorHandler = Handler(Looper.getMainLooper())
+    private var sensorDispatchThread: HandlerThread? = null
+    private var sensorDispatchHandler: Handler? = null
     private val activeSensorListeners = mutableSetOf<SensorEventListener>()
     private var engineGeneration = 0
     private var engineAttached = false
@@ -48,6 +51,8 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         engineAttached = true
         engineGeneration++
+        sensorDispatchThread = HandlerThread("SurveyCam-environment").also { it.start() }
+        sensorDispatchHandler = Handler(sensorDispatchThread!!.looper)
         backgroundCalls?.close()
         val ioCalls = BackgroundPlatformCalls()
         backgroundCalls = ioCalls
@@ -178,6 +183,9 @@ class MainActivity : FlutterActivity() {
         val sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         activeSensorListeners.forEach(sensorManager::unregisterListener)
         activeSensorListeners.clear()
+        sensorDispatchThread?.quitSafely()
+        sensorDispatchThread = null
+        sensorDispatchHandler = null
 
         methodChannel?.setMethodCallHandler(null)
         methodChannel = null
@@ -392,12 +400,17 @@ class MainActivity : FlutterActivity() {
             val sensor = sensorManager.getDefaultSensor(sensorType) ?: continue
             val listener = object : SensorEventListener {
                 override fun onSensorChanged(event: SensorEvent) {
-                    if (finished || event.values.isEmpty()) return
-                    readings[key] = event.values[0].toDouble()
-                    sensorManager.unregisterListener(this)
-                    activeSensorListeners.remove(this)
-                    listeners.remove(sensor)
-                    if (listeners.isEmpty()) finish()
+                    if (event.values.isEmpty()) return
+                    val value = event.values[0].toDouble()
+                    val source = this
+                    sensorHandler.post {
+                        if (finished || !engineAttached || generation != engineGeneration) return@post
+                        readings[key] = value
+                        sensorManager.unregisterListener(source)
+                        activeSensorListeners.remove(source)
+                        listeners.remove(sensor)
+                        if (listeners.isEmpty()) finish()
+                    }
                 }
 
                 override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -406,7 +419,8 @@ class MainActivity : FlutterActivity() {
             if (sensorManager.registerListener(
                     listener,
                     sensor,
-                    SensorManager.SENSOR_DELAY_NORMAL
+                    SensorManager.SENSOR_DELAY_NORMAL,
+                    sensorDispatchHandler
                 )
             ) {
                 listeners[sensor] = listener

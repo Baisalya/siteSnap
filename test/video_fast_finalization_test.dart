@@ -31,6 +31,8 @@ VideoStreamSignature _signature({
   int height = 1080,
   int level = 40,
   double frameRate = 30,
+  String videoConfigHash = '',
+  String audioConfigHash = '',
   int rotationDegrees = 0,
   bool hasAudio = true,
   String audioCodec = 'aac',
@@ -50,6 +52,8 @@ VideoStreamSignature _signature({
     height: height,
     level: level,
     frameRate: frameRate,
+    videoConfigHash: videoConfigHash,
+    audioConfigHash: audioConfigHash,
     rotationDegrees: rotationDegrees,
     hasAudio: hasAudio,
     audioCodec: audioCodec,
@@ -111,5 +115,32 @@ void main() {
     final unknown = _signature(videoTimeBase: '', frameRate: 0);
     expect(unknown.isDefinitiveForStreamCopy, isFalse);
     expect(_baseSignature.isStreamCopyCompatibleWith(unknown), isFalse);
+  });
+
+  test('variable FPS from lens switching can copy identical encoder configs',
+      () {
+    final first = _signature(
+      frameRate: 3120000 / 117911,
+      videoConfigHash: 'SHA256:video',
+      audioConfigHash: 'SHA256:audio',
+    );
+    final second = _signature(
+      frameRate: 27680000 / 996547,
+      videoConfigHash: 'SHA256:video',
+      audioConfigHash: 'SHA256:audio',
+    );
+    expect(first.isStreamCopyCompatibleWith(second), isTrue);
+    for (final incompatible in [
+      _signature(frameRate: 25),
+      _signature(frameRate: 25, videoConfigHash: 'SHA256:different'),
+      _signature(frameRate: 25, videoConfigHash: 'SHA256:video'),
+      _signature(
+        frameRate: 25,
+        videoConfigHash: 'SHA256:video',
+        audioConfigHash: 'SHA256:different',
+      ),
+    ]) {
+      expect(first.isStreamCopyCompatibleWith(incompatible), isFalse);
+    }
   });
 }

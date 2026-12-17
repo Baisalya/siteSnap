@@ -68,10 +68,11 @@ void main() {
     );
   });
 
-  test('front camera video half-turn is landscape-current only', () {
+  test('front portrait-start video half-turn is landscape-current only', () {
     // Portrait-start -> landscape-left.
     expect(
       frontCameraLandscapeVideoOverlayOrientation(
+        recordingStartPhysicalOrientation: DeviceOrientation.portraitUp,
         relativeOrientation: DeviceOrientation.landscapeLeft,
         physicalOrientation: DeviceOrientation.landscapeLeft,
         isFrontCamera: true,
@@ -82,6 +83,7 @@ void main() {
     // Portrait-start -> landscape-right.
     expect(
       frontCameraLandscapeVideoOverlayOrientation(
+        recordingStartPhysicalOrientation: DeviceOrientation.portraitUp,
         relativeOrientation: DeviceOrientation.landscapeRight,
         physicalOrientation: DeviceOrientation.landscapeRight,
         isFrontCamera: true,
@@ -89,19 +91,10 @@ void main() {
       DeviceOrientation.landscapeLeft,
     );
 
-    // Recording that starts in landscape also needs the same half-turn.
-    expect(
-      frontCameraLandscapeVideoOverlayOrientation(
-        relativeOrientation: DeviceOrientation.portraitUp,
-        physicalOrientation: DeviceOrientation.landscapeLeft,
-        isFrontCamera: true,
-      ),
-      DeviceOrientation.portraitDown,
-    );
-
     // Front portrait VIDEO is already correct.
     expect(
       frontCameraLandscapeVideoOverlayOrientation(
+        recordingStartPhysicalOrientation: DeviceOrientation.portraitUp,
         relativeOrientation: DeviceOrientation.portraitUp,
         physicalOrientation: DeviceOrientation.portraitUp,
         isFrontCamera: true,
@@ -112,12 +105,35 @@ void main() {
     // Back-camera VIDEO is already correct in landscape.
     expect(
       frontCameraLandscapeVideoOverlayOrientation(
+        recordingStartPhysicalOrientation: DeviceOrientation.portraitUp,
         relativeOrientation: DeviceOrientation.landscapeLeft,
         physicalOrientation: DeviceOrientation.landscapeLeft,
         isFrontCamera: false,
       ),
       DeviceOrientation.landscapeLeft,
     );
+  });
+
+  test('front landscape-start clips preserve recording-relative HUD rotation',
+      () {
+    for (final start in [
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]) {
+      for (final current in DeviceOrientation.values) {
+        final relative = relativeRecordingOverlayOrientation(start, current);
+        expect(
+          frontCameraLandscapeVideoOverlayOrientation(
+            recordingStartPhysicalOrientation: start,
+            relativeOrientation: relative,
+            physicalOrientation: current,
+            isFrontCamera: true,
+          ),
+          relative,
+          reason: '${start.name} -> ${current.name}',
+        );
+      }
+    }
   });
 
   test('relative HUD delta is normalized to quarter turns', () {

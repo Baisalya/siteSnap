@@ -45,18 +45,21 @@ class ProcessCameraProviderProxyApi extends PigeonApiProcessCameraProvider {
   @Override
   public void getInstance(
       @NonNull Function1<? super Result<ProcessCameraProvider>, Unit> callback) {
+    final ProxyApiRegistrar registrar = getPigeonRegistrar();
     final ListenableFuture<ProcessCameraProvider> processCameraProviderFuture =
-        ProcessCameraProvider.getInstance(getPigeonRegistrar().getContext());
+        ProcessCameraProvider.getInstance(registrar.getContext());
 
     processCameraProviderFuture.addListener(
         () -> {
+          // A detached engine can no longer register the provider for the Pigeon reply.
+          if (registrar.getIgnoreCallsToDart()) return;
           try {
             ResultCompat.success(processCameraProviderFuture.get(), callback);
           } catch (InterruptedException | ExecutionException e) {
             ResultCompat.failure(e, callback);
           }
         },
-        ContextCompat.getMainExecutor(getPigeonRegistrar().getContext()));
+        ContextCompat.getMainExecutor(registrar.getContext()));
   }
 
   @NonNull

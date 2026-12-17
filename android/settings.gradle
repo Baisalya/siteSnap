@@ -58,3 +58,12 @@ def billingVersion = billingPubspec.text =~ /(?m)^version:\s*([^\s#]+)/
 if (!billingVersion.find() || billingVersion.group(1) != '0.5.3') {
     throw new GradleException('Review android/billing_patch for the new in_app_purchase_android version before building')
 }
+
+[sensors_plus: '7.1.0', flutter_compass: '0.8.1'].each { name, version ->
+    def sensorProject = project(":${name}")
+    def sensorPubspec = new File(sensorProject.projectDir.parentFile, 'pubspec.yaml')
+    def sensorVersion = sensorPubspec.text =~ /(?m)^version:\s*([^\s#]+)/
+    if (!sensorVersion.find() || sensorVersion.group(1) != version) {
+        throw new GradleException("Review android/sensor_patch for the new ${name} version before building")
+    }
+}
