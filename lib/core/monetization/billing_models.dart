@@ -15,6 +15,7 @@ class BillingProduct {
     required this.renewalPrice,
     required this.renewalPeriod,
     this.singleIntroPrice,
+    this.introDiscountPercent,
     required this.storeDetails,
   });
 
@@ -31,6 +32,7 @@ class BillingProduct {
   final String renewalPrice;
   final String? renewalPeriod;
   final String? singleIntroPrice;
+  final int? introDiscountPercent;
   final Object storeDetails;
 }
 

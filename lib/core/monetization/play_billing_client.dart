@@ -147,6 +147,7 @@ class PlayBillingClient implements BillingClient {
     final offer = details
         .productDetails.subscriptionOfferDetails![details.subscriptionIndex!];
     final phases = offer.pricingPhases;
+    final introPrice = studioIntroPrice(phases);
     final freePhase =
         phases.where((phase) => phase.priceAmountMicros == 0).firstOrNull;
     final renewalPhase =
@@ -165,7 +166,13 @@ class PlayBillingClient implements BillingClient {
       freeTrialPeriod: freePhase?.billingPeriod,
       renewalPrice: renewalPhase?.formattedPrice ?? details.price,
       renewalPeriod: renewalPhase?.billingPeriod,
-      singleIntroPrice: studioIntroPrice(phases),
+      singleIntroPrice: introPrice,
+      introDiscountPercent: introPrice == null
+          ? null
+          : ((phases.last.priceAmountMicros - phases.first.priceAmountMicros) *
+                  100 /
+                  phases.last.priceAmountMicros)
+              .round(),
       storeDetails: details,
     );
   }

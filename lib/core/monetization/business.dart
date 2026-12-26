@@ -19,6 +19,36 @@ const businessProducts = {
   'surveycam_business_25',
   'surveycam_business_50'
 };
+List<BillingProduct> businessCatalog(List<BillingProduct> products) {
+  final available = products
+      .where((p) => p.offerToken?.isNotEmpty == true && !p.hasFreeTrial);
+  final plans = <BillingProduct>[];
+  for (final id in businessProducts) {
+    final team = available.where((p) => p.id == id);
+    for (final annual in [false, true]) {
+      final period = team.where((p) =>
+          p.basePlanId == (annual ? 'annual' : 'monthly') &&
+          p.renewalPeriod == (annual ? 'P1Y' : 'P1M'));
+      final base = period.where((p) => p.offerId == null).firstOrNull;
+      if (base == null) continue;
+      final promo = annual
+          ? period
+              .where((p) =>
+                  p.offerId == 'business-first-year' &&
+                  p.currencyCode == base.currencyCode &&
+                  p.renewalPrice == base.renewalPrice &&
+                  p.singleIntroPrice != null &&
+                  p.singleIntroPrice != base.renewalPrice &&
+                  (p.introDiscountPercent ?? 0) > 0 &&
+                  p.introDiscountPercent! < 100)
+              .firstOrNull
+          : null;
+      plans.add(promo ?? base);
+    }
+  }
+  return plans;
+}
+
 typedef TeamData = Map<String, dynamic>;
 final businessProvider = ChangeNotifierProvider<BusinessController>((ref) =>
     BusinessController(PremiumConfig.freeLaunchMode
@@ -293,15 +323,7 @@ class BusinessController extends ChangeNotifier with WidgetsBindingObserver {
       team = null;
       _receipt = null;
       if (catalog) {
-        plans = (await store!.queryProducts(businessProducts))
-            .where((p) =>
-                businessProducts.contains(p.id) &&
-                p.offerId == null &&
-                p.offerToken?.isNotEmpty == true &&
-                !p.hasFreeTrial &&
-                ((p.basePlanId == 'monthly' && p.renewalPeriod == 'P1M') ||
-                    (p.basePlanId == 'annual' && p.renewalPeriod == 'P1Y')))
-            .toList();
+        plans = businessCatalog(await store!.queryProducts(businessProducts));
         if (plans.isEmpty) {
           message =
               'Business plans are currently unavailable on this Play account.';

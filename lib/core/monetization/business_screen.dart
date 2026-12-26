@@ -372,9 +372,26 @@ class _BusinessState extends ConsumerState<BusinessScreen> {
                   PlanOption(
                       key: Key('business-plan-${plan.id}'),
                       title: '${plan.id.split('_').last} employees',
-                      price: Text(plan.renewalPrice),
-                      detail:
-                          '1 admin included · ${annual ? 'Yearly' : 'Monthly'} team total',
+                      price: plan.singleIntroPrice == null
+                          ? Text(plan.renewalPrice)
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                  Text('${plan.introDiscountPercent}% OFF',
+                                      style: TextStyle(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary,
+                                          fontWeight: FontWeight.bold)),
+                                  Text(plan.renewalPrice,
+                                      style: const TextStyle(
+                                          decoration:
+                                              TextDecoration.lineThrough)),
+                                  Text('${plan.singleIntroPrice} first year'),
+                                ]),
+                      detail: plan.singleIntroPrice == null
+                          ? '1 admin included · ${annual ? 'Yearly' : 'Monthly'} team total'
+                          : '1 admin included · Then ${plan.renewalPrice}/year',
                       selected: plan == selected,
                       onSelect: disabled
                           ? null
@@ -390,7 +407,7 @@ class _BusinessState extends ConsumerState<BusinessScreen> {
                           : () async {
                               final period = annual ? 'year' : 'month';
                               if (await confirm('Start Business?',
-                                  '1 admin + ${selected.id.split('_').last} employees. The team plan renews at ${selected.renewalPrice} per $period until cancelled in Google Play. Any personal subscription continues separately.')) {
+                                  '1 admin + ${selected.id.split('_').last} employees. ${selected.singleIntroPrice == null ? '' : '${selected.singleIntroPrice} for the first year. '}The team plan renews at ${selected.renewalPrice} per $period until cancelled in Google Play. Any personal subscription continues separately.')) {
                                 if (!mounted) return;
                                 await b.buy(selected);
                               }
@@ -398,7 +415,9 @@ class _BusinessState extends ConsumerState<BusinessScreen> {
                       label: Text(
                           b.checkoutOpen
                               ? 'Waiting for Google Play…'
-                              : 'Subscribe · ${selected.renewalPrice} / ${annual ? 'year' : 'month'}',
+                              : selected.singleIntroPrice != null
+                                  ? 'Subscribe · ${selected.singleIntroPrice} first year'
+                                  : 'Subscribe · ${selected.renewalPrice} / ${annual ? 'year' : 'month'}',
                           textAlign: TextAlign.center))
                 else if (!b.busy)
                   const Text(
