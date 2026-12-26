@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:surveycam/core/monetization/billing_client.dart';
+import 'package:surveycam/core/monetization/business.dart';
 import 'package:surveycam/core/monetization/billing_controller.dart';
 import 'package:surveycam/core/monetization/billing_models.dart';
 import 'package:surveycam/core/monetization/entitlement_storage.dart';
@@ -549,6 +550,124 @@ void main() {
     expect(client.purchased, isEmpty);
   });
 
+  test('cancel and resume in either order allow retry without granting Pro',
+      () async {
+    final client = _FakeBillingClient();
+    final c = BillingController(
+        client: client,
+        verifier: const _FakeVerifier(active: true),
+        storage: _MemoryEntitlementStorage(),
+        now: () => _now);
+    addTearDown(client.dispose);
+    addTearDown(c.dispose);
+    await c.initialize();
+    for (final resumeFirst in [true, false]) {
+      await c.buyPro();
+      await c.buyPro();
+      if (resumeFirst) {
+        c.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await pumpEventQueue();
+        expect(c.state.purchasePending, true);
+      }
+      client.emit(
+          [_purchase(status: StorePurchaseStatus.canceled, productId: '')]);
+      await pumpEventQueue();
+      if (!resumeFirst) {
+        c.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await pumpEventQueue();
+      }
+      expect(c.state.purchasePending, false);
+      expect(c.state.message, 'Purchase cancelled.');
+      expect(c.state.isPro, false);
+    }
+    expect(client.purchased.length, 2);
+    expect(client.completed, isEmpty);
+  });
+
+  test(
+      'a pending receipt survives refresh without activation or acknowledgement',
+      () async {
+    final client = _FakeBillingClient(
+        restored: [_purchase(status: StorePurchaseStatus.pending)]);
+    final controller = BillingController(
+        client: client,
+        verifier: const _FakeVerifier(active: true),
+        storage: _MemoryEntitlementStorage(),
+        now: () => _now);
+    addTearDown(client.dispose);
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    await controller.restore();
+    await controller.buyPro();
+    expect(controller.state.purchasePending, true);
+    expect(controller.state.message, contains('pending'));
+    expect(controller.state.isPro, false);
+    expect(client.purchased, isEmpty);
+    expect(client.completed, isEmpty);
+  });
+
+  test(
+      'Business handles blank cancellation, known errors, pending and rapid taps',
+      () async {
+    const id = 'surveycam_business_5';
+    final plan = _product(id: id, basePlanId: 'monthly', hasFreeTrial: false);
+    final client = _FakeBillingClient();
+    final b = _BusinessFixture(client)..plans = [plan];
+    addTearDown(client.dispose);
+    addTearDown(b.dispose);
+    await b.buy(plan);
+    await b.buy(plan);
+    expect(client.purchased.length, 1);
+    expect(b.checkoutOpen, true);
+    client.emit([
+      _purchase(
+          productId: PremiumConfig.proProductId,
+          status: StorePurchaseStatus.canceled)
+    ]);
+    await pumpEventQueue();
+    expect(b.checkoutOpen, true);
+    client
+        .emit([_purchase(productId: '', status: StorePurchaseStatus.canceled)]);
+    await pumpEventQueue();
+    expect(b.message, 'Purchase cancelled.');
+    expect(b.checkoutOpen, false);
+    await b.buy(plan);
+    client
+        .emit([_purchase(productId: id, status: StorePurchaseStatus.pending)]);
+    await pumpEventQueue();
+    expect(b.message, contains('pending'));
+    expect(b.checkoutOpen, true);
+    client.emit([_purchase(productId: id, status: StorePurchaseStatus.error)]);
+    await pumpEventQueue();
+    expect(b.checkoutOpen, false);
+    expect(b.active, false);
+    expect(client.completed, isEmpty);
+    expect(client.purchased.length, 2);
+  });
+
+  testWidgets('missing checkout callback refreshes inventory and allows retry',
+      (tester) async {
+    final client = _FakeBillingClient();
+    final c = BillingController(
+        client: client,
+        verifier: const _FakeVerifier(active: true),
+        storage: _MemoryEntitlementStorage(),
+        now: () => _now);
+    await c.initialize();
+    await c.buyPro();
+    expect(c.state.purchasePending, true);
+    await tester.pump(const Duration(seconds: 91));
+    await tester.pump();
+    expect(c.state.purchasePending, false);
+    expect(c.state.isPro, false);
+    expect(client.restoreCalls, 2);
+    expect(c.state.message, contains('No completed purchase'));
+    await c.buyPro();
+    expect(client.purchased.length, 2);
+    c.dispose();
+    await client.dispose();
+  });
+
   test('anonymous Play cancellation clears a pending purchase', () async {
     final client = _FakeBillingClient();
     final controller = BillingController(
@@ -626,6 +745,56 @@ void main() {
     expect(controller.state.error, isNull);
   });
 
+  test('Studio checkout and restore are isolated from a running Pro trial',
+      () async {
+    const id = PremiumConfig.studioProductId;
+    final client = _FakeBillingClient(products: [
+      _product(offerId: PremiumConfig.launchOfferId),
+      _product(id: id, basePlanId: 'annual499', hasFreeTrial: false),
+      _product(id: id, basePlanId: 'monthly49', hasFreeTrial: false),
+      _product(id: id, basePlanId: 'monthly25', hasFreeTrial: false),
+    ], restored: [
+      _purchase(status: StorePurchaseStatus.restored)
+    ]);
+    final pro = BillingController(
+        client: client,
+        verifier: const _FakeVerifier(active: true),
+        storage: _MemoryEntitlementStorage(),
+        now: () => _now);
+    final studio = BillingController(
+        studio: true,
+        client: client,
+        verifier: const _FakeVerifier(active: true),
+        storage: _MemoryEntitlementStorage(),
+        now: () => _now);
+    addTearDown(client.dispose);
+    addTearDown(pro.dispose);
+    addTearDown(studio.dispose);
+    await Future.wait([pro.initialize(), studio.initialize()]);
+    expect(pro.state.isPro, isTrue);
+    expect(studio.state.isPro, isFalse);
+    expect(studio.state.plans.map((p) => p.basePlanId),
+        ['monthly49', 'annual499']);
+    studio.selectPlan('annual499');
+    await studio.buySelectedPlan(
+        choice: studio.state.product, replacing: client.restored.single);
+    expect(client.replaced, same(client.restored.single));
+    expect(client.purchased.single.id, id);
+    expect(client.purchased.single.basePlanId, 'annual499');
+    client.emit([
+      _purchase(
+          status: StorePurchaseStatus.purchased,
+          productId: id,
+          pendingCompletePurchase: true)
+    ]);
+    await pumpEventQueue();
+    expect(client.completed.single.productId, id);
+    expect(studio.state.isPro, isTrue);
+    await studio.restore();
+    expect(studio.state.isPro, isFalse);
+    expect(pro.state.isPro, isTrue);
+  });
+
   test('unsupported stores cannot grant or restore Google Play entitlement',
       () async {
     final client = _FakeBillingClient(
@@ -650,13 +819,14 @@ void main() {
 }
 
 BillingProduct _product({
+  String id = PremiumConfig.proProductId,
   String? offerId,
   String basePlanId = PremiumConfig.annualBasePlanId,
   bool hasFreeTrial = true,
 }) {
   final monthly = basePlanId == PremiumConfig.monthlyBasePlanId;
   return BillingProduct(
-    id: PremiumConfig.proProductId,
+    id: id,
     title: 'SurveyCam Pro',
     description: 'Pro',
     displayPrice: monthly ? '₹25.00' : '₹199.00',
@@ -692,6 +862,14 @@ StorePurchase _purchase({
   );
 }
 
+class _BusinessFixture extends BusinessController {
+  _BusinessFixture(super.store);
+  @override
+  bool get configured => true;
+  @override
+  Future<void> refresh({bool catalog = false}) async {}
+}
+
 class _FakeBillingClient implements BillingClient {
   _FakeBillingClient({
     this.supported = true,
@@ -706,6 +884,7 @@ class _FakeBillingClient implements BillingClient {
   final List<StorePurchase> restored;
   final completed = <StorePurchase>[];
   final purchased = <BillingProduct>[];
+  StorePurchase? replaced;
   int restoreCalls = 0;
   final _streamController = StreamController<List<StorePurchase>>.broadcast();
 
@@ -724,7 +903,9 @@ class _FakeBillingClient implements BillingClient {
   Future<bool> isAvailable() async => available;
 
   @override
-  Future<bool> purchase(BillingProduct product) async {
+  Future<bool> purchase(BillingProduct product,
+      {StorePurchase? replacing}) async {
+    replaced = replacing;
     purchased.add(product);
     return true;
   }

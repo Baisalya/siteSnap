@@ -50,7 +50,10 @@ abstract interface class EntitlementStorage {
 }
 
 class SharedPreferencesEntitlementStorage implements EntitlementStorage {
-  static const _key = 'surveycam_pro_entitlement_v1';
+  SharedPreferencesEntitlementStorage() : _key = 'surveycam_pro_entitlement_v1';
+  SharedPreferencesEntitlementStorage.studio()
+      : _key = 'surveycam_studio_entitlement_v1';
+  final String _key;
 
   @override
   Future<CachedEntitlement?> load() async {

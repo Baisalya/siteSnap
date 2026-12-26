@@ -1,3 +1,4 @@
+import 'package:surveycam/features/overlay/presentation/studio_art.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -289,7 +290,7 @@ class _ImagePreviewScreenState extends ConsumerState<ImagePreviewScreen> {
     final cameraState = ref.read(cameraViewModelProvider);
     final captured = ref.read(capturedOverlayProvider);
     final live = ref.read(overlayPreviewProvider);
-    final settings = ref.read(effectiveOverlaySettingsProvider);
+    final settings = ref.read(captureOverlaySettingsProvider);
 
     final overlayData = (captured ?? live).copyWith(
       note: live.note,
@@ -468,7 +469,7 @@ class _ImagePreviewScreenState extends ConsumerState<ImagePreviewScreen> {
     final captured = ref.watch(capturedOverlayProvider);
     final live = ref.watch(overlayPreviewProvider);
     final cameraState = ref.watch(cameraViewModelProvider);
-    final settings = ref.watch(effectiveOverlaySettingsProvider);
+    final settings = ref.watch(captureOverlaySettingsProvider);
     if (_loadedCustomLogoPath != settings.activeWatermarkLogoPath) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _loadCustomLogo(settings.activeWatermarkLogoPath);
@@ -535,6 +536,7 @@ class _ImagePreviewScreenState extends ConsumerState<ImagePreviewScreen> {
                                       mirror: _captureMirror,
                                       svgPicture: _svgPicture,
                                       customLogo: _customLogoImage,
+                                      art: StudioArt.preview(ref, settings),
                                       settings: settings,
                                     ),
                                     child: const SizedBox.expand(),
@@ -662,21 +664,26 @@ class _ImagePreviewScreenState extends ConsumerState<ImagePreviewScreen> {
                 active: _showOverlay,
                 onTap: () => setState(() => _showOverlay = !_showOverlay),
               ),
-              const SizedBox(width: 12),
-              _buildToggleButton(
-                icon: Icons.text_fields_outlined,
-                label: "Text",
-                active: _showTextWatermark,
-                onTap: () {
-                  if (_showTextWatermark) {
-                    showDialog(
-                      context: context,
-                      builder: (context) => const WatermarkSupportDialog(),
-                    );
-                  }
-                  setState(() => _showTextWatermark = !_showTextWatermark);
-                },
-              ),
+              if (!_showOverlay ||
+                  ref
+                      .watch(captureOverlaySettingsProvider)
+                      .showSeparateBrand) ...[
+                const SizedBox(width: 12),
+                _buildToggleButton(
+                  icon: Icons.text_fields_outlined,
+                  label: "Text",
+                  active: _showTextWatermark,
+                  onTap: () {
+                    if (_showTextWatermark) {
+                      showDialog(
+                        context: context,
+                        builder: (context) => const WatermarkSupportDialog(),
+                      );
+                    }
+                    setState(() => _showTextWatermark = !_showTextWatermark);
+                  },
+                ),
+              ],
               const SizedBox(width: 12),
               _buildToggleButton(
                 icon: Icons.edit_note_outlined,
@@ -1059,6 +1066,7 @@ class _CapturedPhotoPreviewPainter extends CustomPainter {
   final bool mirror;
   final PictureInfo? svgPicture;
   final ui.Image? customLogo;
+  final StudioArt art;
   final OverlaySettings settings;
 
   _CapturedPhotoPreviewPainter({
@@ -1071,6 +1079,7 @@ class _CapturedPhotoPreviewPainter extends CustomPainter {
     required this.mirror,
     required this.svgPicture,
     required this.customLogo,
+    required this.art,
     required this.settings,
   });
 
@@ -1100,11 +1109,13 @@ class _CapturedPhotoPreviewPainter extends CustomPainter {
 
     if (showOverlay) {
       final overlayPainter =
-          LiveOverlayPainter(data, orientation, settings: settings);
+          LiveOverlayPainter(data, orientation, settings: settings, art: art);
       overlayPainter.paint(canvas, Size(srcRect.width, srcRect.height));
     }
 
-    if (showWatermark && (svgPicture != null || customLogo != null)) {
+    if ((!showOverlay || settings.showSeparateBrand) &&
+        showWatermark &&
+        (svgPicture != null || customLogo != null)) {
       _drawWatermark(canvas, srcRect);
     }
 
@@ -1275,6 +1286,7 @@ class _CapturedPhotoPreviewPainter extends CustomPainter {
         oldDelegate.mirror != mirror ||
         oldDelegate.svgPicture != svgPicture ||
         oldDelegate.customLogo != customLogo ||
-        oldDelegate.settings != settings;
+        oldDelegate.settings != settings ||
+        oldDelegate.art != art;
   }
 }

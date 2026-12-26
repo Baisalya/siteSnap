@@ -1,4 +1,6 @@
+import 'package:surveycam/features/overlay/presentation/studio_art.dart';
 import 'dart:math';
+import 'studio_renderer.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -85,6 +87,8 @@ class OverlayCardRenderer {
     required Canvas canvas,
     required Size size,
     required OverlayRenderSnapshot snapshot,
+    StudioArt art = const StudioArt(),
+    bool chooser = false,
   }) {
     if (size.width <= 0 || size.height <= 0) return;
 
@@ -99,6 +103,12 @@ class OverlayCardRenderer {
       size,
       snapshot.orientation,
     );
+    if (snapshot.settings.usesStudio) {
+      StudioRenderer(canvas, snapshot, art)
+          .paint(logicalSize, chooser: chooser);
+      canvas.restore();
+      return;
+    }
     final baseSize = min(logicalSize.width, logicalSize.height);
     final data = snapshot.data;
     final settings = snapshot.settings;

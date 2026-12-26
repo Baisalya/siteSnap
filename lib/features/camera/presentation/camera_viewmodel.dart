@@ -524,7 +524,12 @@ class CameraViewModel extends StateNotifier<CameraState>
   }
 
   OverlayRenderSnapshot _currentOverlaySnapshot() {
-    return ref.read(overlayRenderSnapshotProvider);
+    final preview = ref.read(overlayRenderSnapshotProvider);
+    return OverlayRenderSnapshot(
+      data: preview.data,
+      orientation: preview.orientation,
+      settings: ref.read(captureOverlaySettingsProvider),
+    );
   }
 
   OverlayRenderSnapshot _currentRecordingOverlaySnapshot() {
@@ -1556,6 +1561,7 @@ class CameraViewModel extends StateNotifier<CameraState>
   }
 
   Future<String?> capture() async {
+    if (!ref.read(templateCaptureAllowedProvider)) return null;
     final controller = state.controller;
 
     if (!state.isReady ||
@@ -1642,6 +1648,7 @@ class CameraViewModel extends StateNotifier<CameraState>
   }
 
   Future<bool> capturePhotoDuringRecording() async {
+    if (!ref.read(templateCaptureAllowedProvider)) return false;
     // A video with rewarded premium settings owns those one-use rewards until
     // it stops; a simultaneous still must not spend the same ads twice.
     if (_recordingUsesRewardedFeatures) return false;
@@ -1663,7 +1670,7 @@ class CameraViewModel extends StateNotifier<CameraState>
 
     final overlayData = ref.read(overlayPreviewProvider);
     ref.read(capturedOverlayProvider.notifier).state = overlayData;
-    final overlaySettings = ref.read(effectiveOverlaySettingsProvider);
+    final overlaySettings = ref.read(captureOverlaySettingsProvider);
     final projectId = ref.read(effectiveActiveProjectIdProvider);
     final deviceOrientation = ref.read(deviceOrientationProvider);
     final captureLens = state.currentLens;
@@ -1861,6 +1868,7 @@ class CameraViewModel extends StateNotifier<CameraState>
       }
 
       final backend = ref.read(videoRecordingBackendProvider);
+      if (!ref.read(templateCaptureAllowedProvider)) return false;
       final initialSnapshot = _currentOverlaySnapshot();
       final recordingStartPhysicalOrientation =
           ref.read(deviceOrientationProvider);

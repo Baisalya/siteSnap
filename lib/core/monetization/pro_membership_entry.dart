@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'billing_controller.dart';
 import 'billing_models.dart';
 import 'premium_config.dart';
+import 'premium_policy.dart';
 import 'pro_upgrade_screen.dart';
 
 /// Always opens membership details directly, never through a premium gate:
@@ -21,10 +22,19 @@ class ProMembershipEntry extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final billing = ref.watch(proMembershipBillingProvider);
+    final (business, studio) = ref.watch(premiumPolicyProvider
+        .select((p) => (p.hasBusiness, p.userHasStudioPurchase)));
+    final active = business || studio || billing.isPro;
     final checking = billing.isInitializing || billing.isRestoring;
     final String status;
     final String detail;
-    if (billing.isPro) {
+    if (business) {
+      status = 'Business Active';
+      detail = 'Studio tools included · View team details';
+    } else if (studio) {
+      status = 'Studio Active';
+      detail = 'Pro tools included · View membership details';
+    } else if (billing.isPro) {
       status = 'Pro Active';
       detail = checking
           ? 'Refreshing your subscription status…'
@@ -45,18 +55,21 @@ class ProMembershipEntry extends ConsumerWidget {
       detail = 'Open membership details to check or restore access';
     } else {
       status = 'Get Pro';
-      detail = 'View plans or restore an existing subscription';
+      detail = 'Personal and Business plans · Restore purchases';
     }
 
-    final accent =
-        billing.isPro ? const Color(0xFF74E7C1) : const Color(0xFFFFD76A);
+    final accent = active ? const Color(0xFF74E7C1) : const Color(0xFFFFD76A);
     final radius = BorderRadius.circular(compact ? 24 : 16);
+    final VoidCallback? openMembership = enabled
+        ? () => Navigator.of(context).push<void>(MaterialPageRoute(
+            builder: (_) => ProUpgradeScreen(business: business)))
+        : null;
     return Semantics(
       button: true,
       enabled: enabled,
       label: 'My Subscription. $status. $detail',
       excludeSemantics: true,
-      onTap: enabled ? () => showProUpgrade(context) : null,
+      onTap: openMembership,
       child: Material(
         color: compact ? const Color(0xD9101D2D) : const Color(0xFF101D2D),
         shape: RoundedRectangleBorder(
@@ -67,7 +80,7 @@ class ProMembershipEntry extends ConsumerWidget {
           key: Key(
               compact ? 'camera-pro-membership' : 'settings-pro-membership'),
           borderRadius: radius,
-          onTap: enabled ? () => showProUpgrade(context) : null,
+          onTap: openMembership,
           child: Container(
             constraints: const BoxConstraints(minHeight: 48),
             padding: EdgeInsets.symmetric(
@@ -78,7 +91,7 @@ class ProMembershipEntry extends ConsumerWidget {
               mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
               children: [
                 Icon(
-                  billing.isPro
+                  active
                       ? Icons.verified_rounded
                       : Icons.workspace_premium_rounded,
                   color: accent,

@@ -1,4 +1,6 @@
+import 'package:surveycam/features/overlay/presentation/studio_art.dart';
 import 'dart:async';
+import 'package:surveycam/core/monetization/team_work.dart';
 import 'package:camera/camera.dart' hide CameraLensType;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -34,6 +36,7 @@ import 'camera_settings_provider.dart';
 import 'camera_zoom_hud.dart';
 import 'camera_viewmodel.dart';
 import 'capture_button.dart';
+import 'studio_sheet.dart';
 import 'note_input_sheet.dart';
 import 'processing_bubble_layout.dart';
 
@@ -812,6 +815,8 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                                                   ),
                                                 ),
 
+                                                const AngleReference(),
+
                                                 /// OVERLAY (CONSTRAINED TO PREVIEW)
                                                 ///
                                                 /// Phase 7.1 keeps Flutter as the
@@ -832,6 +837,10 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                                                             LiveOverlayPainter
                                                                 .snapshot(
                                                           snapshot,
+                                                          art: StudioArt.preview(
+                                                              ref,
+                                                              snapshot
+                                                                  .settings),
                                                         ),
                                                       );
                                                     },
@@ -1248,39 +1257,47 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Mode Selector
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: isSelfieFlashActive
-                              ? Colors.black.withValues(alpha: 0.05)
-                              : Colors.white.withValues(alpha: 0.05),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _buildModeButton(
-                              label: "PHOTO",
-                              active:
-                                  cameraState.cameraMode == CameraMode.photo,
-                              onTap: () =>
-                                  cameraVM.setCameraMode(CameraMode.photo),
-                              uiColor: uiColor,
+                      // Mode selector and Studio share one compact row.
+                      FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: isSelfieFlashActive
+                                    ? Colors.black.withValues(alpha: 0.05)
+                                    : Colors.white.withValues(alpha: 0.05),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _buildModeButton(
+                                    label: "PHOTO",
+                                    active: cameraState.cameraMode ==
+                                        CameraMode.photo,
+                                    onTap: () => cameraVM
+                                        .setCameraMode(CameraMode.photo),
+                                    uiColor: uiColor,
+                                  ),
+                                  const SizedBox(width: 32),
+                                  _buildModeButton(
+                                    label: "VIDEO",
+                                    active: cameraState.cameraMode ==
+                                        CameraMode.video,
+                                    onTap: () => cameraVM
+                                        .setCameraMode(CameraMode.video),
+                                    uiColor: uiColor,
+                                  ),
+                                ],
+                              ),
                             ),
-                            const SizedBox(width: 32),
-                            _buildModeButton(
-                              label: "VIDEO",
-                              active:
-                                  cameraState.cameraMode == CameraMode.video,
-                              onTap: () =>
-                                  cameraVM.setCameraMode(CameraMode.video),
-                              uiColor: uiColor,
-                            ),
-                          ],
-                        ),
-                      ),
+                            if (!cameraState.isRecording && !_isCapturing) ...[
+                              const SizedBox(width: 10),
+                              const StudioButton(),
+                            ],
+                          ])),
                       const SizedBox(height: 12),
                       Container(
                         height: 100,
@@ -1348,6 +1365,15 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                                       return;
                                     }
 
+                                    // Stopping a video must always work immediately.
+                                    if (!(cameraState.cameraMode ==
+                                                CameraMode.video &&
+                                            cameraState.isRecording) &&
+                                        (!await confirmSiteCapture(
+                                                context, ref) ||
+                                            !context.mounted)) {
+                                      return;
+                                    }
                                     if (cameraState.cameraMode ==
                                         CameraMode.video) {
                                       if (cameraState.processingProgress !=
@@ -1366,6 +1392,11 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                                         await cameraVM
                                             .stopVideoRecording(context);
                                       } else {
+                                        if (!await confirmStudioCapture(
+                                                context, ref) ||
+                                            !context.mounted) {
+                                          return;
+                                        }
                                         final started = await cameraVM
                                             .startVideoRecording();
                                         if (!started && mounted) {
@@ -1377,6 +1408,11 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                                       return;
                                     }
 
+                                    if (!await confirmStudioCapture(
+                                            context, ref) ||
+                                        !context.mounted) {
+                                      return;
+                                    }
                                     if (cameraState.isRecording) {
                                       if (cameraVM
                                           .photoBlockedByRewardedVideo) {

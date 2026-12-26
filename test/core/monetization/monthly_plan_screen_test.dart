@@ -36,7 +36,7 @@ void main() {
     final cta = find.byKey(const Key('pro-primary-cta'));
     await tester.scrollUntilVisible(cta, 250);
     await tester.pumpAndSettle();
-    expect(find.text('Subscribe for ₹25.00 every 1 month'), findsOneWidget);
+    expect(find.text('Subscribe for ₹25.00 per month'), findsOneWidget);
     await tester.tap(cta);
     await tester.pump();
     expect(client.purchased?.basePlanId, PremiumConfig.monthlyBasePlanId);
@@ -96,7 +96,8 @@ class _Client implements BillingClient {
   @override
   Future<List<StorePurchase>> restorePurchases() async => [];
   @override
-  Future<bool> purchase(BillingProduct product) async {
+  Future<bool> purchase(BillingProduct product,
+      {StorePurchase? replacing}) async {
     purchased = product;
     return true;
   }

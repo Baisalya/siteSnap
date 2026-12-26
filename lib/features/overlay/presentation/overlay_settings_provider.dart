@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:surveycam/core/monetization/business.dart';
+import 'overlay_preview_state.dart';
+import 'studio_map.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -54,6 +57,16 @@ class OverlaySettingsNotifier extends StateNotifier<OverlaySettings> {
     final use24HourTime = prefs.getBool('overlay_24hour') ?? true;
 
     final loaded = OverlaySettings(
+      template: StudioTemplate.parse(prefs.getString('studio_template')),
+      studioCompany: prefs.getBool('studio_company') ?? false,
+      satelliteMap: prefs.getBool('studio_satellite') ?? false,
+      studioCustomColors: prefs.getBool('studio_custom_colors') ??
+          (colorValue != Colors.white.value ||
+              textColorValue != Colors.black.value),
+      studioScale:
+          OverlaySettings.validStudioScale(prefs.getDouble('studio_scale')),
+      studioTitle: prefs.getString('studio_title') ?? '',
+      studioLogoPath: prefs.getString('studio_logo'),
       backgroundColor: Color(colorValue),
       textColor: Color(textColorValue),
       backgroundOpacity: opacity.clamp(0.0, 1.0).toDouble(),
@@ -105,6 +118,17 @@ class OverlaySettingsNotifier extends StateNotifier<OverlaySettings> {
 
   Future<void> _persistSettings(OverlaySettings settings) async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('studio_template', settings.template.name);
+    await prefs.setBool('studio_company', settings.studioCompany);
+    await prefs.setBool('studio_satellite', settings.satelliteMap);
+    await prefs.setBool('studio_custom_colors', settings.studioCustomColors);
+    await prefs.setDouble('studio_scale', settings.studioScale);
+    await prefs.setString('studio_title', settings.studioTitle);
+    if (settings.studioLogoPath case final path?) {
+      await prefs.setString('studio_logo', path);
+    } else {
+      await prefs.remove('studio_logo');
+    }
     await prefs.setInt('overlay_bg_color', settings.backgroundColor.value);
     await prefs.setInt('overlay_text_color', settings.textColor.value);
     await prefs.setDouble('overlay_bg_opacity', settings.backgroundOpacity);
@@ -154,10 +178,36 @@ class OverlaySettingsNotifier extends StateNotifier<OverlaySettings> {
     );
   }
 
-  Future<void> setBackgroundColor(Color color) =>
-      _apply((current) => current.copyWith(backgroundColor: color));
-  Future<void> setTextColor(Color color) =>
-      _apply((current) => current.copyWith(textColor: color));
+  Future<void> setStudio({
+    required StudioTemplate template,
+    required bool company,
+    bool? satelliteMap,
+    double? studioScale,
+    String? logo,
+    String? title,
+    bool clearLogo = false,
+  }) =>
+      _apply(
+          (current) => current.copyWith(
+                template: template,
+                studioCompany: company,
+                satelliteMap: satelliteMap,
+                studioScale: studioScale,
+                studioLogoPath: logo,
+                clearStudioLogo: clearLogo,
+                studioTitle: title,
+              ),
+          persistImmediately: true);
+
+  Future<void> setStudioScale(double scale) =>
+      _apply((s) => s.copyWith(studioScale: scale), persistImmediately: true);
+
+  Future<void> useStudioColors(bool enabled) =>
+      _apply((s) => s.copyWith(studioCustomColors: enabled));
+  Future<void> setBackgroundColor(Color color) => _apply((current) =>
+      current.copyWith(backgroundColor: color, studioCustomColors: true));
+  Future<void> setTextColor(Color color) => _apply((current) =>
+      current.copyWith(textColor: color, studioCustomColors: true));
   Future<void> setBackgroundOpacity(double opacity) => _apply(
         (current) => current.copyWith(
           backgroundOpacity: opacity.clamp(0.0, 1.0).toDouble(),
@@ -244,6 +294,7 @@ class OverlaySettingsNotifier extends StateNotifier<OverlaySettings> {
       (current) => current.copyWith(
         watermarkPresetIndex: branding ? 0 : null,
         backgroundColor: colors ? Colors.white : null,
+        studioCustomColors: colors ? false : null,
         textColor: colors ? Colors.black : null,
       ),
       persistImmediately: true,
@@ -266,8 +317,12 @@ final overlaySettingsProvider =
 });
 
 final effectiveOverlaySettingsProvider = Provider<OverlaySettings>((ref) {
-  final settings = ref.watch(overlaySettingsProvider);
+  final personal = ref.watch(overlaySettingsProvider);
   final policy = ref.watch(premiumPolicyProvider);
+  final team = policy.hasBusiness ? ref.watch(businessProvider) : null;
+  final settings = team != null && team.assigned
+      ? teamSettings(personal, team.team!, team.logo!)
+      : personal;
   final canUseCustomBranding = policy.canUse(PremiumFeature.customBranding);
   final canUseOverlayColors = policy.canUse(PremiumFeature.overlayColors);
 
@@ -280,10 +335,52 @@ final effectiveOverlaySettingsProvider = Provider<OverlaySettings>((ref) {
           ? settings.textColor
           : Colors.black;
 
+  String? mapPath;
+  if (settings.template == StudioTemplate.map && settings.showCoordinates) {
+    final tile = ref.watch(overlayPreviewProvider.select(StudioTile.forFix));
+    if (tile != null) {
+      if (settings.satelliteMap && tile.hasSatelliteCoverage) {
+        final result = ref.watch(studioMapProvider(tile.satellite));
+        mapPath = result.asData?.value;
+        if (!result.isLoading && mapPath == null) {
+          mapPath = ref.watch(studioMapProvider(tile)).asData?.value;
+        }
+      } else {
+        mapPath = ref.watch(studioMapProvider(tile)).asData?.value;
+      }
+    }
+  }
+  final company =
+      settings.usesStudio && settings.studioCompany && policy.canBrandStudio;
   return settings.copyWith(
+    studioMapPath: mapPath,
+    studioScale: policy.canResizeStudio ? settings.studioScale : 1.0,
+    studioCompany: company,
+    clearStudioLogo: !company,
+    studioTitle: company ? settings.studioTitle : '',
     backgroundColor: effectiveBackgroundColor,
     textColor: effectiveTextColor,
     watermarkPresetIndex:
         canUseCustomBranding ? settings.watermarkPresetIndex : 0,
   );
+});
+
+// Keep template previews available without allowing a locked watermark into
+// the capture pipeline, including after a plan expires during a preview.
+final templateCaptureAllowedProvider = Provider<bool>((ref) {
+  return !ref.watch(
+          effectiveOverlaySettingsProvider.select((s) => s.usesStudio)) ||
+      ref.watch(premiumPolicyProvider.select((p) => p.canCaptureStudio));
+});
+
+final captureOverlaySettingsProvider = Provider<OverlaySettings>((ref) {
+  final s = ref.watch(effectiveOverlaySettingsProvider);
+  return ref.watch(templateCaptureAllowedProvider)
+      ? s
+      : s.copyWith(
+          template: StudioTemplate.classic,
+          studioCompany: false,
+          clearStudioLogo: true,
+          studioTitle: '',
+          teamLine: '');
 });

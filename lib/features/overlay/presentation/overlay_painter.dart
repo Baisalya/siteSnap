@@ -1,3 +1,4 @@
+import 'package:surveycam/features/overlay/presentation/studio_art.dart';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -96,8 +97,9 @@ class WatermarkProcessor {
     // unusable after dispose(), and concurrent foreground/background saves can
     // otherwise reuse a disposed native handle ("non-genuine Picture"). Keep
     // only the SVG source text cached and create an owned Picture per render.
-    final bool wantsBrandLogo =
-        showWatermark && settings.activeWatermarkShowLogo;
+    final bool wantsBrandLogo = showWatermark &&
+        (!showOverlay || settings.showSeparateBrand) &&
+        settings.activeWatermarkShowLogo;
     final PictureInfo? pictureInfo =
         wantsBrandLogo && settings.watermarkPresetIndex == 0
             ? await _loadDefaultLogoPicture()
@@ -185,16 +187,20 @@ class WatermarkProcessor {
 
     // Overlay
     if (showOverlay) {
+      final art = settings.usesStudio
+          ? await StudioArt.load(StudioArt.sources(settings))
+          : const StudioArt();
       final overlayPainter =
-          LiveOverlayPainter(data, orientation, settings: settings);
+          LiveOverlayPainter(data, orientation, settings: settings, art: art);
       overlayPainter.paint(
         canvas,
         Size(srcRect.width, srcRect.height),
       );
+      art.dispose();
     }
 
     // ================= WATERMARK =================
-    if (showWatermark) {
+    if (showWatermark && (!showOverlay || settings.showSeparateBrand)) {
       canvas.save();
 
       _undoOrientationForWatermark(

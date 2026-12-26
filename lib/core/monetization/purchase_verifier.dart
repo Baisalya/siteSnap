@@ -13,6 +13,7 @@ class PurchaseVerificationResult {
     this.isDefinitive = true,
     this.expiresAt,
     this.message,
+    this.paidProPlan,
   });
 
   final bool isValid;
@@ -20,6 +21,7 @@ class PurchaseVerificationResult {
   final bool isDefinitive;
   final DateTime? expiresAt;
   final String? message;
+  final String? paidProPlan;
 }
 
 abstract interface class PurchaseVerifier {
@@ -31,11 +33,12 @@ abstract interface class PurchaseVerifier {
 }
 
 class PlayPurchaseVerifier implements PurchaseVerifier {
-  PlayPurchaseVerifier({HttpClient? httpClient})
+  PlayPurchaseVerifier({HttpClient? httpClient, this.studio = false})
       : _httpClient = httpClient ?? HttpClient();
 
   static const String _packageName = 'com.baishalya.surveycam';
   final HttpClient _httpClient;
+  final bool studio;
 
   Uri? get _verificationUri {
     final uri = Uri.tryParse(PremiumConfig.verificationUrl);
@@ -44,7 +47,7 @@ class PlayPurchaseVerifier implements PurchaseVerifier {
   }
 
   bool get _localVerificationAllowed =>
-      !kReleaseMode || PremiumConfig.allowLocalPlayVerification;
+      !studio && (!kReleaseMode || PremiumConfig.allowLocalPlayVerification);
 
   @override
   bool get isConfigured =>
@@ -57,7 +60,8 @@ class PlayPurchaseVerifier implements PurchaseVerifier {
 
   @override
   Future<PurchaseVerificationResult> verify(StorePurchase purchase) async {
-    if (purchase.productId != PremiumConfig.proProductId) {
+    if (purchase.productId !=
+        (studio ? PremiumConfig.studioProductId : PremiumConfig.proProductId)) {
       return const PurchaseVerificationResult(
         isValid: false,
         isActive: false,
@@ -122,11 +126,12 @@ class PlayPurchaseVerifier implements PurchaseVerifier {
       final expiresAtMs = (json['expiresAtMs'] as num?)?.toInt();
       return PurchaseVerificationResult(
         isValid: json['valid'] == true,
-        isActive: json['active'] == true,
+        isActive: json['active'] == true && (!studio || expiresAtMs != null),
         expiresAt: expiresAtMs == null
             ? null
             : DateTime.fromMillisecondsSinceEpoch(expiresAtMs, isUtc: true),
         message: json['message'] as String?,
+        paidProPlan: json['paidProPlan'] as String?,
       );
     } catch (error) {
       return PurchaseVerificationResult(

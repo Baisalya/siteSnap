@@ -1,3 +1,5 @@
+# Enable review marketing only after the Business Worker migration is live.
+param([switch] $TeamReviews)
 $ErrorActionPreference = 'Stop'
 
 $repositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -24,6 +26,7 @@ try {
         'appbundle',
         '--release',
         '--dart-define=SURVEYCAM_FREE_LAUNCH_MODE=false',
+        "--dart-define=SURVEYCAM_TEAM_REVIEWS=$($TeamReviews.IsPresent.ToString().ToLowerInvariant())",
         '--dart-define=SURVEYCAM_ALLOW_LOCAL_PLAY_VERIFICATION=false',
         '--dart-define=SURVEYCAM_PURCHASE_VERIFICATION_URL=https://baisalya-entitlement-api.baishalya1999.workers.dev/v1/google-play/verify',
         '--dart-define=SURVEYCAM_PRO_PRODUCT_ID=surveycam_pro',

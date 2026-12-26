@@ -1,5 +1,339 @@
 # SurveyCam logbook
 
+## 26 December 2026 — Alpha 60 published and installed from Google Play
+
+- [Submission 97](https://play.google.com/console/u/0/developers/5460679172245008351/app/4975912241459281854/publishing/submission-activity/97/details)
+  was published to closed Alpha at 12:44 IST. Play's pre-launch report
+  showed one completed test with zero stability, performance or accessibility
+  issues. Production was still 2.0.26 (56).
+- Updated the Motorola from 59 to 60 via Google Play. Android reported
+  version 2.0.30 (60) with installer com.android.vending. Camera opened.
+  The Studio checkout did not show a test card or test order. No order
+  was confirmed. No license testing lists were enabled at this check.
+- The owner requested production promotion. Keep the same Alpha bundle.
+  Purchase, active restore, cancellation and expiry with a Play license
+  tester are pending before promotion.
+
+## 26 December 2026 — 2.0.30 (60) sent to closed Alpha
+
+- [Publishing overview](https://play.google.com/console/u/0/developers/5460679172245008351/app/4975912241459281854/publishing)
+  confirmed one change sent for review at approximately 10:44 IST. The only
+  row was Closed testing - Alpha 60 (2.0.30), Start full rollout. Managed
+  publishing remains on. No listing edits, price changes or production
+  promotion. Release 59 remains the last confirmed live Alpha.
+- The new AAB includes the plan badge and template heading fixes tested on
+  the Motorola. Business opens the team tab directly. English and Hindi notes
+  accompany the release. Estimated new install size 30.7 MB, down 1.12 KB.
+  No phone or tablet exclusions. The rollout preview counted zero targeted
+  active installs. Confirm the tester is opted in when checking availability.
+- Secure release script with TeamReviews, server verification and local
+  purchase verification disabled. File `build/play_releases/SurveyCam-2.0.30-v60.aab`
+  has 128,831,815 bytes. SHA-256
+  `F0135C748CEDBA4528A95F48B48766CB70E73957F8D27E9F6EE1C07D0EF859D5`.
+  Bundletool and signer checks passed. Matched the v59 certificate and
+  verified 459 signed entries. Confirmed the new badge strings, capture
+  prompts, product IDs and verifier URL in all three native builds.
+- Flutter analysis clean. Default 318 passed, 3 skipped. Paid 320 passed,
+  1 skipped. On Play-installed v59, Restore Studio found no active Studio
+  subscription. The Google Play Studio monthly sheet opened, Back displayed
+  Purchase cancelled, and the account remained free. No test card or test
+  order indicator appeared. No charge or trial was confirmed.
+- After approval, publish the approved Alpha change and verify the same
+  v60 artifact from Play. Use license testers to check purchase, active
+  restore, Pro replacement, renewal, expiry and refund before production.
+  Live account and team data were not changed during these checks.
+
+### Store listing comparison
+
+- In Play Console, Store listings → Visitors and Unique user install clicks,
+  grouped by Traffic source. Matched Tuesday/Wednesday pairs for December
+  8–9, 15–16 and 22–23. Search visitors were 20, 26 and 14. Search install
+  clicks were 17, 24 and 11. Overall visitors were 60, 62 and 31. These are
+  short samples. They cannot establish a causal effect of the new copy.
+- The separate All device acquisitions report across all sources yielded
+  43, 35 and 22 for the same pairs. Latest listing data ended December 23,
+  with device data through December 24. Local comparison files are under
+  `output/play-store/SurveyCam-2026-12-*.csv`. Compare at least two complete
+  weeks with the same weekday mix before changing the listing again.
+
+## 26 December 2026 — Alpha 59 published and Motorola retest
+
+- Play Console showed [submission 96](https://play.google.com/console/u/0/developers/5460679172245008351/app/4975912241459281854/publishing/submission-activity/96/details)
+  as Published for closed Alpha and Store Listing. Alpha 59 (2.0.29) was
+  available to selected testers from December 22 at 02:38. The English
+  description retained the owner's SEO opening, 3,834 characters, the five
+  preview choices and the Studio/Business requirement. No price was added.
+  No publishing changes were queued. Production promotion stays with the owner.
+- On the Motorola, the Google Play installation of 59 already had Map Pin
+  selected. With free access, both the photo and video shutters showed
+  Subscribe to Studio. Cancel returned to camera. MediaStore contained no
+  new SurveyCam media for the test window. Returned to Photo with Map Pin.
+  The Play-installed app showed monthly and annual options for Pro, Studio
+  and all four Business sizes. No checkout, purchase, trial or live plan
+  replacement was performed. The app's paid lifecycle still needs testing
+  with license testers.
+- Installed the distinct debug APK `build/qa/SurveyCam-QA-59-UI.apk` over the
+  previous QA package. Verified Studio Active, Business Active, direct team
+  navigation and both light template headings on the phone. Restored the
+  simulated Studio profile. These badge and contrast changes are **not**
+  in the published v59 AAB. They remain in local source for a later release.
+- Source after UI changes passed Flutter analysis, 318 default tests
+  (3 skipped) and 320 paid tests (1 skipped). No new Play artifact uploaded.
+
+## 22 December 2026 — Alpha 2.0.29 (59) and the store listing
+
+- Rechecked [Publishing overview](https://play.google.com/console/u/0/developers/5460679172245008351/app/4975912241459281854/publishing)
+  after the owner restored the English description. Kept the owner's title,
+  short description, search terms and use cases. Clarified Classic, previews,
+  the five template names and Studio/Business capture in the full description.
+  Saved both English versions under `output/play-store/v59/`. On December 22
+  the corrected submission restarted review. Play listed closed Alpha 59,
+  English short/full descriptions and Hindi full description in review.
+  Managed publishing remained on. No production release was submitted.
+- The exact uploaded file is `build/play_releases/SurveyCam-2.0.29-v59.aab`,
+  128,833,357 bytes, SHA-256
+  `6E23FBF2E352C7494BCF5BDE79C8582FCEB0C1C55C98349CD473486CE36B799E`.
+  Secure paid build with TeamReviews, server verification and the v58 upload
+  certificate. Signed-entry verification passed for 459 entries. Verified the
+  final copy, products and verification endpoint in all three native libraries.
+  Play estimated 30.7 MB for a new install and a 5.82 KB difference, with no
+  phone or tablet support losses. Existing Alpha audience retained. The track
+  preview counted zero targeted active installs.
+- The gate now checks the template independently of logo choice. Preview is
+  available on every plan. Photo, recording start and stills during recording
+  require Studio or Business for all five designs. Cancel and plan navigation
+  do not capture. Classic preserves both Pro presets and the saved Studio logo.
+  Stop is independent of the gate. A plan expiry cannot leave the premium
+  design in the save settings.
+- Before upload, analyze passed, 315 default tests passed (3 skipped), 317
+  paid tests passed (1 skipped), and 22 focused tests including the added
+  expiry/restore regression passed. Billing and team verification used
+  simulated profiles for QA. No real payment was made.
+- Motorola Edge 60 Stylus, isolated QA 59 updated in place from QA 57.
+  Free Project Sheet and monthly Pro Field Metrics blocked both shutters
+  with different prompts. Use Classic saved a video. Paid monthly Pro saw the
+  introductory offer and regular renewal. Studio saved a JPEG and MP4.
+  Business admin opened the boundary dialog and report queue. Employee mode
+  locked Field Metrics to the demo team. The preview showed the logo and
+  employee ID. A JPEG and MP4 were saved. Returned QA to Studio.
+- Device checks still needed on the Play-installed Alpha include real checkout,
+  restore, expiry, cancellation and live team sync. The two-device local team
+  tests from v58 are recorded below. The website remains local only.
+
+### Post-upload QA changes
+
+- The reviewed AAB predates the camera badge and contrast corrections.
+  Active Business and Studio have distinct labels in source. Business opens
+  its own tab. Both template headings now have explicit light text. These
+  presentation changes require a later version code to ship.
+
+## 21 December 2026 — Business two-device QA, 15:25 IST
+
+- Ran 27 checks twice with the Motorola Edge 60 Stylus (Android 16)
+  and SurveyCam_Business_API35 (Android 15 emulator). Both devices
+  passed 13 admin checks and 14 employee checks with roles reversed.
+  The emulator startup wait timed out, but both runs completed as
+  confirmed by the device and server logs.
+- Used an isolated debug test entry point with unchanged v58 Business
+  controller and boundary logic, two separate app sandboxes, and a
+  shared local Miniflare Worker running the API router and both D1
+  migrations. Simulated billing, report IDs and GPS readings. No live
+  customer data, real purchase or live D1 writes were used for the test.
+- Verified invite and join, saved employee session, branding and site
+  updates, boundary warnings, retake reason, approval, activity totals,
+  five-seat capacity, removal on refresh, replacement and leave.
+  Both runs correctly rejected duplicate submissions, repeated review
+  decisions, sixth seats, removed sessions and reused invitations.
+- Evidence under `build/qa/business-v58/` in `admin-phone.log` and
+  `employee-phone.log`. Removed only the temporary team test package
+  and port forwards. Kept the existing QA apps on the phone.
+- Still verify the Play-installed Alpha UI with license testers,
+  including payment lifecycle, actual signed PDFs, physical GPS and
+  production team sync. No release or deployment change in this run.
+
+## 21 December 2026 — 2.0.28 (58) submitted to closed Alpha
+
+- Google Play confirmed one change sent for review at about 15:11 local
+  time. [Publishing overview](https://play.google.com/console/u/0/developers/5460679172245008351/app/4975912241459281854/publishing)
+  showed **Closed testing - Alpha, 58 (2.0.28), Start full rollout** in
+  Changes in review with quick checks running and managed publishing on.
+  Retained the existing tester audience. The rollout preview showed zero
+  active installs targeted. No production or public listing submission.
+- Play estimated 30.7 MB for new installs with an 80.8 KB difference from
+  v57. Phone and tablet support counts were unchanged. The signed bundle
+  is `build/play_releases/SurveyCam-2.0.28-v58.aab` (128,805,386 bytes).
+  SHA-256 `E9C2FB4E043B5087F0744F52078D40A5175C17CF4032DB6B769F9E155D9A67ED`.
+  Built with `tool/build_play_subscription_release.ps1 -TeamReviews`.
+  Bundle validation and signing checks passed. The upload certificate
+  matches v57. All 35 FFmpeg files matched v57 by size and CRC.
+- Analysis clean. Default Flutter suite passed 309 with 3 skips. Paid
+  Flutter suite passed 311 with 1 skip. Android app and billing suites
+  passed 17 and 66 respectively. Server verification and team reviews
+  are enabled. QA purchase simulation is excluded from this artifact.
+- Deployed the shared Worker version `95640ee3-1e3d-43ae-8c78-9b918d09d500`
+  after applying D1 migration `0002_site_reviews.sql`. Team and seat
+  counts were preserved. All 151 Worker tests and live smoke checks passed.
+- After approval, publish only Alpha and verify tester opt-in. Test the
+  Play-installed build with license testers for checkout, upgrade offer,
+  cancellation, renewal, restore and expiry. Check captured photos and
+  videos, signed PDFs, site warnings and owner/employee reviews across
+  two devices. Review map credit, privacy and Data safety for imagery
+  and team metadata before production. Leave promotion of the same
+  tested bundle and the [listing draft](docs/visit-plans-listing-draft.md)
+  to the owner.
+
+## 21 December 2026 — Premium checkout QA, 11:06
+
+- Installed the updated SurveyCam QA 57 on the Motorola. Verified Android
+  debug signing, package isolation and an exact installed APK SHA-256 match
+  `38566FA2C455A3DD4EBD282C8E1DFC4534705D33752EAA82A341AD413443CF2C`.
+  Cold start and camera initialization succeeded with no startup faults.
+- Personal and Business now share plan selection cards. Checkout is a
+  separate action. Studio revalidates the displayed offer and replacement.
+  Business shows total pricing, confirmation and owner management.
+  QA has a one-use **Cancel next checkout** switch. See the
+  [manual test guide](docs/surveycam-studio.md). Local Flutter renders
+  are in `build/qa/pay-*.png`.
+- Flutter analysis clean. Default suite passed 309 with 3 configuration
+  skips. Paid selection passed 62 with 1 configuration skip. Both isolated
+  QA tests passed, including cancellation, retry and visual rendering.
+  All 151 backend tests passed, including the exact cancellation expiry.
+- Only simulated checkout was exercised. Live Play purchases, renewal
+  cancellation, restore and two-device review still need license testing.
+  No deployment, AAB rebuild or Play release. v57 AAB hash unchanged.
+
+## 21 December 2026 — Studio visits and Business reviews, local QA
+
+- Replaced the earlier QA APK with debug SHA-256
+  `0F8B17CD196F2FB73861FA4C9DF9656C346775A48E4FB9CCCC4529F43D7AD566`.
+  Installed on Motorola Edge 60 Stylus at 10:55. The installed base APK
+  hash matched, cold launch succeeded, CameraX was ready and startup logs
+  showed no Flutter errors. QA profiles simulate payments and team data.
+- Pro retains Classic branding, its PDF stamp and signature. Studio adds
+  a camera reference guide, a paired photo comparison, per-report tasks
+  and a separate client signature. Business includes those capabilities,
+  the existing shared branding lock and new optional team tools.
+- App analysis clean. Default suite passed 304 with 3 configuration skips.
+  Paid selection passed 34 with 1 configuration skip. Isolated profile
+  test passed including discounts, review request and retake. Worker
+  typecheck and lint passed. All 150 tests passed with one worker.
+- No Worker deployment, live migration, store changes or new AAB. The
+  original v57 AAB hash still matches. Before real team rollout, see
+  [setup and QA](docs/surveycam-studio.md) and the separate
+  [listing draft](docs/visit-plans-listing-draft.md). Remaining device
+  checks include signed PDF sharing, on-site GPS warnings, two-device
+  review and real Google Play checkout, restore and expiry.
+
+## 21 December 2026 — Studio watermark QA only
+
+- No new AAB, listing upload, Play release or changes to live subscriptions.
+  Alpha 57 predates these edits. Its existing local bundle still has SHA-256
+  `A747F86B5395D2A34C88D069AEAD6E4FA83BFF99F1A0FD569059ECCFA3973DD8`.
+- Kept **Colors & opacity** in Templates and the shared appearance settings.
+  Five cards wrap longer addresses, size against the shorter frame edge in
+  both orientations and scale together. Studio and Business can select
+  60–115%. Free and Pro use the 100% default. Classic stays separate.
+- Map Pin defaults to Roads. The wider view also supports optional 2021
+  satellite imagery with a single citation line and full in-app map credits.
+  Review exported media attribution, public privacy and Data safety before
+  a future release. See [Studio notes](docs/surveycam-studio.md).
+- Flutter analysis clean. Full suite including one local preview render
+  passed 301 checks with three configuration skips. Paid configuration
+  passed 28 focused checks plus two monthly plan checks with one free-mode
+  skip. Isolated QA profile, upgrade and invite simulation passed separately.
+  Inspected portrait, landscape and five-card previews in `build/qa`.
+- Verified debug signature and package for `build/qa/SurveyCam-QA-57.apk`,
+  SHA-256 `E3B72CE2922477B15A969E52A262B3FD0059B638BA19B63A94AE04836FB1D49D`.
+  The Motorola opened the previous QA build with colors on 20 December.
+  It was disconnected for the shorter credit update. Reconnect and run
+  `.\build\qa\Install-SurveyCamQA.ps1` for this exact local APK. Check
+  captured photos and videos on device. Real Play billing lifecycle checks
+  and two-device team tests remain separate from the QA simulation.
+
+## 20 December 2026 — Manual QA without a subscription
+
+- Run `.\tool\run_qa.ps1` from PowerShell in this repository with an authorized
+  ARM64 phone. With multiple devices, use `-Device <serial>`. Add `-CheckUI`
+  to run the profile and invite smoke test before installation. The script
+  uses locally cached dependencies and a temporary project without signing
+  secrets. It builds a debug APK under `build/qa/SurveyCam-QA-57.apk` and
+  installs only `com.baishalya.surveycam.studioqa` (SurveyCam QA 57).
+- First launch starts in Studio. Review privacy and permissions on the phone.
+  Open the camera membership badge or My Subscription in settings, then
+  **Premium → QA**. The last chosen profile persists on this device.
+- Studio unlocks Pro and template branding. Try custom logos, photo and video,
+  PDF reports, project folders and saved notes. Free tests the capture prompt.
+  Pro monthly/yearly show the corresponding first-period upgrade. Pro trial
+  shows regular Studio prices. Prices, purchase buttons and restores are
+  simulated. The QA app uses test reward ads.
+- Choose Business admin and open the Business tab. Edit branding, invite
+  an employee and copy the local code. Switch QA to Free, open Business and
+  join with that code on the same device. Check the assigned watermark.
+  Choose Business employee for a shortcut. Team data and codes stay local.
+  The sample plan, renewal dates and team changes are test fixtures. Real
+  media capture uses the phone's normal storage.
+- Motorola Edge 60 Stylus installed v57 successfully. Cold launch returned
+  Status ok. CameraX opened the rear camera and Flutter reported veryHigh
+  initialization. No Flutter startup exception, overflow or crash in the
+  observed process logs. No manual recording or capture performed in this run.
+  Flutter analyze clean. 290 tests passed and 3 skipped. The separate QA
+  profile, upgrade and one-time invite widget test also passed.
+- This is separate from Alpha 57 and cannot validate real Play purchases,
+  subscription lifecycle, live team synchronization or production performance.
+  No change to release signing, server entitlements or public distribution.
+
+## 20 December 2026 — v57 Studio and Business published to closed Alpha
+
+- Google Play approved 2.0.27 (57). Published the single approved change
+  **Closed testing - Alpha / 57 (2.0.27) / Start full rollout**. Play reported
+  **Changes published** and **Available to selected testers**. The existing
+  track is active in one region with 100% of its selected audience. The
+  pre-release estimate was zero targeted installs. No tester list changes.
+  Managed publishing remains on. Production remains 2.0.26 (56).
+  [Alpha details](https://play.google.com/console/u/0/developers/5460679172245008351/app/4975912241459281854/tracks/4700342060638237009/releases/43/details)
+- Premium separates Personal and Business. Camera templates include Map Pin,
+  Field Metrics, Site Log, Minimal Time and Project Sheet. The SurveyCam logo
+  is free. Custom template branding requires Studio or team access. Existing
+  Classic logo and title presets remain separate. Map Pin uses OpenFreeMap.
+- Activated ten new base plans and two Studio offers in 175 regions. Existing
+  Pro plans and trial terms remain unchanged. Indian prices for Studio are
+  ₹49 monthly or ₹499 yearly. A matching paid Pro plan and Play offer allow
+  a first period for ₹10 or ₹149, then normal Studio renewal. The app uses
+  Play replacement with the prior purchase. Trials pay regular Studio prices.
+  Other regions use local Play prices. See [rollout notes](docs/surveycam-studio.md).
+- Business adds shared branding, project, template and work IDs, single-use
+  invites, seat tracking and revocation. Monthly/yearly India pricing per
+  team with one administrator is ₹199/₹1,999 for 5 employees, ₹349/₹3,499
+  for 10, ₹749/₹7,499 for 25 and ₹1,299/₹12,999 for 50. Billed separately.
+  Worker 2c2559cb-3438-4333-b72b-6c314c51f201 uses surveycam-business D1.
+  The administrator must refresh after renewal. Without Play events, a
+  refunded owner who stays offline can retain access until recorded expiry.
+- Built with tool/build_play_subscription_release.ps1 and server verification.
+  Source defaults remain free. Uploaded build/play_releases/SurveyCam-2.0.27-v57.aab
+  (128,308,891 bytes). SHA-256
+  `A747F86B5395D2A34C88D069AEAD6E4FA83BFF99F1A0FD569059ECCFA3973DD8`.
+  Bundletool validation passed. Package com.baishalya.surveycam, SDK 24–36
+  (minimum and target), 459 signed entries and same upload signer as v56.
+  Play typical download 30.6 MB (+176 KB), no devices lost. Mapping, test logs
+  and release notes are together under build/play_releases.
+- Flutter analyze clean. Free tests 290 passed, 3 skipped. Paid tests 292
+  passed, 1 skipped. Native Android app and billing tests 17 + 66 passed.
+  Backend tests 150 passed. Motorola Edge 60 Stylus passed all 16 integration
+  checks on retry after an ADB installation failure. Isolated studioqa build
+  covered templates, free fallback, sample photo and video frames, Premium
+  tabs, dashboard, price and renewal UI, map download and cache. This run
+  used test accounts and fixtures. No live checkout or camera recording.
+- [English and Hindi store copy](docs/play-store-2.0.27.md), release notes
+  and three 1080×1920 JPGs are in output/play-store/SurveyCam-v57-Store-Kit.zip.
+  The Field Metrics image uses an AI-generated scene with the app renderer.
+  The two Premium views use demo account data. The public listing is unchanged.
+- Before owner promotion, check the Play-installed upgrade from 56, actual
+  photo and video capture, paid and trial accounts, checkout, replacement
+  credit and renewal, restore, cancellation, refunds and expiry with license
+  testers. Verify invites, shared edits and seat revocation on two devices.
+  Review privacy and Data safety disclosures for team records and map requests.
+  Promote the same Alpha artifact after QA. No production rollout was requested.
+
 ## 13 December 2026 — v56 CameraX stability release for Alpha
 
 - Submitted **2.0.26 (56)** for review on the existing **Closed testing - Alpha**

@@ -3,6 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'billing_controller.dart';
+import 'business.dart';
+import 'business_screen.dart';
+import 'studio_plans.dart';
+import 'plan_option.dart';
 import 'billing_models.dart';
 import 'premium_config.dart';
 
@@ -12,8 +16,83 @@ Future<void> showProUpgrade(BuildContext context) {
   );
 }
 
-class ProUpgradeScreen extends ConsumerWidget {
-  const ProUpgradeScreen({super.key, this.billingOverride});
+class ProUpgradeScreen extends StatefulWidget {
+  const ProUpgradeScreen(
+      {super.key, this.billingOverride, this.business = false});
+  final BillingState? billingOverride;
+  final bool business;
+
+  @override
+  State<ProUpgradeScreen> createState() => _PremiumState();
+}
+
+class _PremiumState extends State<ProUpgradeScreen> {
+  late bool business = widget.business;
+  @override
+  Widget build(BuildContext context) {
+    const gold = Color(0xffffd574);
+    return Theme(
+        data: ThemeData.dark(useMaterial3: true).copyWith(
+            scaffoldBackgroundColor: const Color(0xff07111f),
+            colorScheme: const ColorScheme.dark(
+                primary: gold,
+                onPrimary: Color(0xff07111f),
+                surface: Color(0xff101f32))),
+        child: Scaffold(
+            appBar: AppBar(
+                title: const Text('SurveyCam Premium',
+                    style:
+                        TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                backgroundColor: Colors.transparent),
+            body: SafeArea(
+                top: false,
+                child: Column(children: [
+                  Container(
+                      margin: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                          color: const Color(0xff17273b),
+                          borderRadius: BorderRadius.circular(16)),
+                      child: Row(children: [
+                        for (final team in [false, true])
+                          Expanded(
+                              child: Semantics(
+                                  selected: business == team,
+                                  child: TextButton.icon(
+                                      style: TextButton.styleFrom(
+                                          backgroundColor: business == team
+                                              ? gold
+                                              : Colors.transparent,
+                                          foregroundColor: business == team
+                                              ? const Color(0xff101f32)
+                                              : Colors.white70,
+                                          minimumSize: const Size(0, 44),
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 4),
+                                          shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(12))),
+                                      onPressed: () =>
+                                          setState(() => business = team),
+                                      icon: Icon(team ? Icons.groups_rounded : Icons.person_rounded,
+                                          size: 19),
+                                      label: Text(team ? 'Business' : 'Personal',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700))))),
+                      ])),
+                  Expanded(
+                      child: business
+                          ? BusinessScreen(
+                              embedded: true,
+                              onManage: _PersonalPlans._openPlaySubscriptions)
+                          : _PersonalPlans(
+                              billingOverride: widget.billingOverride))
+                ]))));
+  }
+}
+
+class _PersonalPlans extends ConsumerWidget {
+  const _PersonalPlans({this.billingOverride});
 
   /// Allows deterministic previews and widget tests without connecting to
   /// Google Play. Production callers leave this null.
@@ -21,8 +100,7 @@ class ProUpgradeScreen extends ConsumerWidget {
 
   static final Uri _manageSubscriptionUri = Uri.parse(
     'https://play.google.com/store/account/subscriptions'
-    '?sku=${PremiumConfig.proProductId}'
-    '&package=com.baishalya.surveycam',
+    '?package=com.baishalya.surveycam',
   );
 
   @override
@@ -36,7 +114,10 @@ class ProUpgradeScreen extends ConsumerWidget {
     final isLaunchOffer =
         hasTrial && product?.offerId == PremiumConfig.launchOfferId;
     final trialLabel = _trialLabel(product?.freeTrialPeriod);
-    final busy = billing.isInitializing ||
+    final studioPending = canInteract &&
+        ref.watch(studioBillingProvider.select((s) => s.purchasePending));
+    final busy = studioPending ||
+        billing.isInitializing ||
         billing.isRestoring ||
         billing.purchasePending;
     final canSubscribe = !PremiumConfig.freeLaunchMode &&
@@ -46,142 +127,213 @@ class ProUpgradeScreen extends ConsumerWidget {
         !busy &&
         !billing.isPro;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF07111F),
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        title: const Text(
-          'SurveyCam Pro',
-          style: TextStyle(fontWeight: FontWeight.w800),
+    final studio =
+        canInteract && ref.watch(studioBillingProvider.select((s) => s.isPro));
+    final team =
+        canInteract && ref.watch(businessProvider.select((s) => s.active));
+    final includedByTeam = team && !billing.isPro;
+    final primary = _PrimaryAction(
+      billing: billing,
+      product: product,
+      busy: busy,
+      canSubscribe: canSubscribe,
+      trialLabel: trialLabel,
+      onSubscribe: canInteract
+          ? () => ref.read(billingControllerProvider.notifier).buyPro()
+          : _noAction,
+      onManage: _openPlaySubscriptions,
+    );
+    return ListView(
+      key: PageStorageKey(('personal-plans', team, studio, billing.isPro)),
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
+      children: [
+        if (team)
+          const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: Text(
+                  'Your team includes Pro and Studio. No additional purchase is needed. Existing personal plans renew separately.',
+                  style: TextStyle(color: Color(0xff74e7c1)))),
+        if (!studio && !includedByTeam)
+          Row(children: [
+            const Expanded(
+                child: Text('SurveyCam Pro',
+                    style:
+                        TextStyle(fontWeight: FontWeight.w800, fontSize: 17))),
+            const SizedBox(width: 8),
+            Flexible(
+                child: Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                        onPressed: billing.purchasePending
+                            ? null
+                            : () => showStudioPlans(context),
+                        icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                        label: const Text('See Studio'))))
+          ]),
+        if (studio || includedByTeam)
+          const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.verified_rounded, color: Color(0xff74e7c1)),
+              title: Text('Studio active'),
+              subtitle: Text(
+                  'Use Templates to brand photos and videos. In Gallery, select photos and open PDF for Before & After, a checklist and client sign-off.'))
+        else
+          _OfferHero(
+            billing: billing,
+            product: product,
+            isLaunchOffer: isLaunchOffer,
+            trialLabel: trialLabel,
+          ),
+        const SizedBox(height: 18),
+        if (!billing.isPro &&
+            !team &&
+            !PremiumConfig.freeLaunchMode &&
+            billing.plans.isNotEmpty) ...[
+          _PlanSelector(
+            plans: billing.plans,
+            selected: product,
+            onSelect: busy || !canInteract
+                ? null
+                : (id) =>
+                    ref.read(billingControllerProvider.notifier).selectPlan(id),
+          ),
+          const SizedBox(height: 14),
+        ],
+        if (billing.isPro)
+          _MembershipDetails(
+            studio: studio,
+            billing: billing,
+            // Store catalog options are not the account's purchased plan.
+            product: billingOverride == null || billing.plans.length > 1
+                ? null
+                : product,
+          )
+        else if (!PremiumConfig.freeLaunchMode &&
+            !team &&
+            (product != null || billing.isInitializing || billing.isRestoring))
+          _PriceSummary(
+            product: product,
+            hasTrial: hasTrial,
+            trialLabel: trialLabel,
+          ),
+        if (!billing.isPro && !team && !PremiumConfig.freeLaunchMode) ...[
+          const SizedBox(height: 12),
+          primary
+        ],
+        if (!PremiumConfig.freeLaunchMode &&
+            !includedByTeam &&
+            !billing.isInitializing &&
+            !billing.isRestoring &&
+            (billing.error != null ||
+                !billing.verificationConfigured ||
+                billing.message != null))
+          Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: _StatusCard(
+                  isError:
+                      billing.error != null || !billing.verificationConfigured,
+                  message: billing.error ??
+                      (!billing.verificationConfigured
+                          ? 'Payments unavailable. Please update SurveyCam.'
+                          : billing.message!))),
+        if (!studio && !team)
+          Card(
+              margin: const EdgeInsets.symmetric(vertical: 14),
+              color: const Color(0xff122339),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
+              child: ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  leading: const Icon(Icons.auto_awesome_rounded,
+                      color: Color(0xffffd574)),
+                  title: Text(
+                      billing.isPro ? 'Upgrade to Studio' : 'SurveyCam Studio',
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Everything in Pro, plus'),
+                            const SizedBox(height: 6),
+                            const Text(
+                                '• Capture with 5 designs, your logo and custom sizing\n• Before & After photo reports\n• Site checklists and client sign-off',
+                                style: TextStyle(
+                                    color: Colors.white, height: 1.5)),
+                            const SizedBox(height: 8),
+                            Text(
+                                billing.isPro
+                                    ? 'Check upgrade price'
+                                    : 'View Studio plans',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xffffd574))),
+                          ])),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: billing.purchasePending
+                      ? null
+                      : () => showStudioPlans(context))),
+        if (studio) const SizedBox(height: 16),
+        Text(
+          billing.isPro || team ? 'Your Pro benefits' : 'Included in Pro',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 19,
+            fontWeight: FontWeight.w800,
+          ),
         ),
-      ),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
-          children: [
-            _OfferHero(
-              billing: billing,
-              product: product,
-              isLaunchOffer: isLaunchOffer,
-              trialLabel: trialLabel,
-            ),
-            const SizedBox(height: 18),
-            if (!billing.isPro &&
-                !PremiumConfig.freeLaunchMode &&
-                billing.plans.isNotEmpty) ...[
-              _PlanSelector(
-                plans: billing.plans,
-                selected: product,
-                onSelect: busy || !canInteract
-                    ? null
-                    : (id) => ref
-                        .read(billingControllerProvider.notifier)
-                        .selectPlan(id),
-              ),
-              const SizedBox(height: 14),
-            ],
-            if (billing.isPro)
-              _MembershipDetails(
-                billing: billing,
-                // Store catalog options are not the account's purchased plan.
-                product: billingOverride == null || billing.plans.length > 1
-                    ? null
-                    : product,
-              )
-            else if (!PremiumConfig.freeLaunchMode)
-              _PriceSummary(
-                product: product,
-                hasTrial: hasTrial,
-                trialLabel: trialLabel,
-              ),
-            if (billing.isPro || !PremiumConfig.freeLaunchMode)
-              const SizedBox(height: 22),
-            Text(
-              billing.isPro
-                  ? 'Your Pro benefits'
-                  : 'Everything your field proof needs',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 19,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              billing.isPro
-                  ? 'Every professional SurveyCam workflow below is unlocked for your account.'
-                  : 'The camera and default white/black overlay colors stay free. Pro unlocks the professional workflow.',
-              style: const TextStyle(
-                color: Color(0xFFAAB7C8),
-                fontSize: 13,
-                height: 1.45,
-              ),
-            ),
-            const SizedBox(height: 14),
-            const _BenefitGrid(),
-            if (billing.error != null) ...[
-              const SizedBox(height: 18),
-              _StatusCard(message: billing.error!, isError: true),
-            ] else if (!PremiumConfig.freeLaunchMode &&
-                !billing.isInitializing &&
-                !billing.verificationConfigured) ...[
-              const SizedBox(height: 18),
-              const _StatusCard(
-                message:
-                    'Payments are not configured in this build yet. Update SurveyCam before subscribing.',
-                isError: true,
-              ),
-            ] else if (billing.message != null) ...[
-              const SizedBox(height: 18),
-              _StatusCard(message: billing.message!),
-            ],
-            const SizedBox(height: 22),
-            _PrimaryAction(
-              billing: billing,
-              product: product,
-              busy: busy,
-              canSubscribe: canSubscribe,
-              trialLabel: trialLabel,
-              onSubscribe: canInteract
-                  ? () => ref.read(billingControllerProvider.notifier).buyPro()
-                  : _noAction,
-              onManage: _openPlaySubscriptions,
-            ),
-            if (!PremiumConfig.freeLaunchMode) ...[
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                key: const Key('pro-restore-button'),
-                onPressed: busy || !canInteract
-                    ? null
-                    : () =>
-                        ref.read(billingControllerProvider.notifier).restore(),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Color(0xFF31445D)),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                ),
-                icon: const Icon(Icons.restore_rounded, size: 19),
-                label:
-                    Text(billing.isPro ? 'Refresh status' : 'Restore purchase'),
-              ),
-            ],
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: _openPlaySubscriptions,
-              child: const Text('Manage in Google Play'),
-            ),
-            const SizedBox(height: 4),
-            _LegalCopy(product: billing.isPro ? null : product),
-          ],
+        const SizedBox(height: 6),
+        Text(
+          billing.isPro || team
+              ? 'Organize site visits and share a PDF with your client.'
+              : 'Capture for free with Classic in black or white. Preview all five designs for free. Choose Studio or Business to use them in photos and videos.',
+          style: const TextStyle(
+            color: Color(0xFFAAB7C8),
+            fontSize: 13,
+            height: 1.45,
+          ),
         ),
-      ),
+        const SizedBox(height: 14),
+        const _BenefitGrid(),
+        const SizedBox(height: 22),
+        if (billing.isPro || PremiumConfig.freeLaunchMode) primary,
+        if (!PremiumConfig.freeLaunchMode) ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            key: const Key('pro-restore-button'),
+            onPressed: billing.isRestoring ||
+                    billing.isInitializing ||
+                    !canInteract
+                ? null
+                : () async {
+                    await Future.wait([
+                      ref.read(billingControllerProvider.notifier).restore(),
+                      ref.read(studioBillingProvider.notifier).restore()
+                    ]);
+                  },
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              foregroundColor: Colors.white,
+              side: const BorderSide(color: Color(0xFF31445D)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(15),
+              ),
+            ),
+            icon: const Icon(Icons.restore_rounded, size: 19),
+            label: Text(billing.isPro ? 'Refresh status' : 'Restore purchase'),
+          ),
+        ],
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: _openPlaySubscriptions,
+          child: const Text('Manage or cancel in Google Play'),
+        ),
+        const SizedBox(height: 4),
+        if (!includedByTeam)
+          _LegalCopy(product: billing.isPro ? null : product),
+      ],
     );
   }
 
@@ -218,19 +370,19 @@ class _OfferHero extends StatelessWidget {
       isLaunchOffer,
       billing.isInitializing || billing.isRestoring,
     )) {
-      (true, _, _, _) => 'Your Pro workspace\nis active',
+      (true, _, _, _) => 'Your Pro plan is active',
       (_, true, _, _) => 'Pro is included\nduring free launch',
       (_, _, _, true) => 'Checking your\nPro status',
       (_, _, true, _) => '$trialLabel free',
-      _ => 'Upgrade your\nfield workflow',
+      _ => 'Turn site photos into PDF reports',
     };
     final subtitle = billing.isPro
         ? 'Thank you for supporting SurveyCam.'
         : PremiumConfig.freeLaunchMode
             ? 'Try every prepared Pro feature before paid access is switched on.'
             : isLaunchOffer
-                ? 'Pay nothing today, then renew at the Google Play price.'
-                : 'Organize, brand, and export trusted field evidence from one camera.';
+                ? 'Get project folders, reusable notes and signed PDF reports. Pay nothing today.'
+                : 'Group photos by project, reuse field notes and send a signed report from your phone.';
 
     return Container(
       clipBehavior: Clip.antiAlias,
@@ -313,12 +465,12 @@ class _OfferHero extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 12),
                 Text(
                   title,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 32,
+                    fontSize: 26,
                     height: 1.04,
                     letterSpacing: -0.9,
                     fontWeight: FontWeight.w900,
@@ -450,32 +602,12 @@ class _PriceSummary extends StatelessWidget {
                 ),
               ],
             )
-          : Row(
-              children: [
-                Expanded(
-                  child: _PriceColumn(
-                    eyebrow: hasTrial ? 'TODAY' : 'GOOGLE PLAY PRICE',
-                    price: hasTrial ? '₹0' : product!.displayPrice,
-                    detail: hasTrial
-                        ? 'for $trialLabel'
-                        : _renewalLabel(product!.renewalPeriod),
-                    highlight: true,
-                  ),
-                ),
-                Container(
-                  width: 1,
-                  height: 54,
-                  color: const Color(0xFF2B415A),
-                ),
-                Expanded(
-                  child: _PriceColumn(
-                    eyebrow: hasTrial ? 'AFTER TRIAL' : 'RENEWS',
-                    price: product!.renewalPrice,
-                    detail: _renewalLabel(product!.renewalPeriod),
-                  ),
-                ),
-              ],
-            ),
+          : Text(
+              hasTrial
+                  ? 'Free for $trialLabel. Then ${product!.renewalPrice} ${_renewalLabel(product!.renewalPeriod)} until cancelled.'
+                  : 'Renews at ${product!.renewalPrice} ${_renewalLabel(product!.renewalPeriod)} until cancelled in Google Play.',
+              style: const TextStyle(
+                  color: Color(0xFFCBD6E6), fontSize: 13, height: 1.35)),
     );
   }
 }
@@ -496,42 +628,20 @@ class _PlanSelector extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Choose your plan',
+        const Text('Choose a Pro plan',
             style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
         for (final plan in plans)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Semantics(
-              selected: selected?.basePlanId == plan.basePlanId,
-              child: ListTile(
-                key: Key('pro-plan-${plan.basePlanId}'),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(
-                      color: selected?.basePlanId == plan.basePlanId
-                          ? const Color(0xFF72A7FF)
-                          : const Color(0xFF233851)),
-                ),
-                tileColor: const Color(0xFF101D2D),
-                enabled: onSelect != null,
-                textColor: Colors.white,
-                iconColor: const Color(0xFF72A7FF),
-                leading: Icon(selected?.basePlanId == plan.basePlanId
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_off),
-                title: Text(plan.renewalPeriod == 'P1M' ? 'Monthly' : 'Yearly'),
-                subtitle: Text(
-                  plan.hasFreeTrial
-                      ? '${_trialLabel(plan.freeTrialPeriod)} free, then ${plan.renewalPrice} ${_renewalLabel(plan.renewalPeriod)}'
-                      : '${plan.renewalPrice} ${_renewalLabel(plan.renewalPeriod)} · No free trial',
-                  style:
-                      const TextStyle(color: Color(0xFFAAB7C8), fontSize: 12),
-                ),
-                onTap:
-                    onSelect == null ? null : () => onSelect!(plan.basePlanId!),
-              ),
-            ),
+          PlanOption(
+            key: Key('pro-plan-${plan.basePlanId}'),
+            selected: selected?.basePlanId == plan.basePlanId,
+            title: plan.renewalPeriod == 'P1M' ? 'Monthly' : 'Yearly',
+            price: Text(plan.renewalPrice),
+            detail: plan.hasFreeTrial
+                ? '${_trialLabel(plan.freeTrialPeriod)} free, then ${plan.renewalPrice} ${_renewalLabel(plan.renewalPeriod)}'
+                : 'No free trial · Renews ${plan.renewalPeriod == 'P1M' ? 'monthly' : 'yearly'}',
+            onSelect:
+                onSelect == null ? null : () => onSelect!(plan.basePlanId!),
           ),
       ],
     );
@@ -539,7 +649,9 @@ class _PlanSelector extends StatelessWidget {
 }
 
 class _MembershipDetails extends StatelessWidget {
+  final bool studio;
   const _MembershipDetails({
+    required this.studio,
     required this.billing,
     required this.product,
   });
@@ -557,10 +669,10 @@ class _MembershipDetails extends StatelessWidget {
         ),
       EntitlementSource.cached => (
           'Protected offline access',
-          'Using your most recently verified Pro entitlement.',
+          'Using your most recently verified membership.',
         ),
       EntitlementSource.none => (
-          'Pro access active',
+          'Membership active',
           'Subscription details are managed securely by Google Play.',
         ),
     };
@@ -601,11 +713,11 @@ class _MembershipDetails extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    const Text(
                       'Membership details',
                       style: TextStyle(
                         color: Colors.white,
@@ -613,10 +725,12 @@ class _MembershipDetails extends StatelessWidget {
                         fontWeight: FontWeight.w900,
                       ),
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: 2),
                     Text(
-                      'SurveyCam Pro account',
-                      style: TextStyle(
+                      studio
+                          ? 'SurveyCam Studio account'
+                          : 'SurveyCam Pro account',
+                      style: const TextStyle(
                         color: Color(0xFF8FA3BA),
                         fontSize: 11.5,
                       ),
@@ -651,7 +765,9 @@ class _MembershipDetails extends StatelessWidget {
           _MembershipRow(
             icon: Icons.workspace_premium_outlined,
             label: 'Plan',
-            value: _planLabel(product?.renewalPeriod),
+            value: studio
+                ? 'SurveyCam Studio'
+                : _planLabel(product?.renewalPeriod),
             detail: billingDetail,
           ),
           const _MembershipDivider(),
@@ -747,56 +863,6 @@ class _MembershipRow extends StatelessWidget {
   }
 }
 
-class _PriceColumn extends StatelessWidget {
-  const _PriceColumn({
-    required this.eyebrow,
-    required this.price,
-    required this.detail,
-    this.highlight = false,
-  });
-
-  final String eyebrow;
-  final String price;
-  final String detail;
-  final bool highlight;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            eyebrow,
-            style: const TextStyle(
-              color: Color(0xFF7F91A8),
-              fontSize: 9.5,
-              letterSpacing: 0.8,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            price,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: highlight ? const Color(0xFF6DE6C1) : Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          Text(
-            detail,
-            style: const TextStyle(color: Color(0xFFAAB7C8), fontSize: 11),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _BenefitGrid extends StatelessWidget {
   const _BenefitGrid();
 
@@ -814,12 +880,12 @@ class _BenefitGrid extends StatelessWidget {
     (
       Icons.picture_as_pdf_rounded,
       'PDF proof reports',
-      'Share professional evidence',
+      'Add a stamp or signature',
     ),
     (
       Icons.branding_watermark_rounded,
-      'Custom branding',
-      'Your logo, name, and style',
+      'Classic branding',
+      'Your logo and title on Classic',
     ),
     (
       Icons.note_alt_rounded,
@@ -946,7 +1012,7 @@ class _PrimaryAction extends StatelessWidget {
                     : product?.hasFreeTrial == true
                         ? 'Start $trialLabel free trial'
                         : product == null
-                            ? 'Subscribe to Pro'
+                            ? 'Pro currently unavailable'
                             : 'Subscribe for ${product!.displayPrice} ${_renewalLabel(product!.renewalPeriod)}';
     final onPressed = billing.isPro
         ? onManage
@@ -999,6 +1065,7 @@ class _PrimaryAction extends StatelessWidget {
               ),
         label: Text(
           label,
+          textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
         ),
       ),
@@ -1082,6 +1149,8 @@ String _trialLabel(String? isoPeriod) {
 }
 
 String _renewalLabel(String? isoPeriod) {
+  if (isoPeriod == 'P1M') return 'per month';
+  if (isoPeriod == 'P1Y') return 'per year';
   final period = _trialLabel(isoPeriod);
   return period == 'limited-time' ? 'per billing period' : 'every $period';
 }

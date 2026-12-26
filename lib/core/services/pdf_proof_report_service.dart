@@ -14,6 +14,42 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:surveycam/core/utils/thumbnail_utils.dart';
 import 'pdf_report_approval.dart';
 
+class VisitDetails {
+  const VisitDetails(
+      {this.compare = false, this.checks = const [], this.client});
+  final bool compare;
+  final List<({String task, bool done})> checks;
+  final PdfReportApproval? client;
+  bool get enabled => compare || checks.isNotEmpty || client != null;
+
+  Future<VisitDetails> prepare(List<File> files) async {
+    if (compare &&
+        (files.length != 2 ||
+            files.any((f) => !const ['.jpg', '.jpeg', '.png', '.webp']
+                .contains(p.extension(f.path).toLowerCase())))) {
+      throw const FormatException(
+          'Select two different photos for Before & After.');
+    }
+    if (checks.length > 12 ||
+        checks.any((c) =>
+            c.task.trim().isEmpty ||
+            c.task.length > 80 ||
+            c.task.contains('\n'))) {
+      throw const FormatException(
+          'Check each task. Use up to 12 tasks of 80 characters.');
+    }
+    if (client != null && client!.signatureImage == null) {
+      throw const FormatException('Ask the client to sign first.');
+    }
+    return VisitDetails(
+        compare: compare,
+        checks: List.unmodifiable(checks),
+        client: client == null
+            ? null
+            : await compute(preparePdfReportApproval, client!));
+  }
+}
+
 enum ProofReportTemplate {
   standard,
   compact,
@@ -45,6 +81,8 @@ class PdfProofReportService {
     ProofReportTemplate template = ProofReportTemplate.standard,
     DateTime? generatedAt,
     Directory? outputDirectory,
+    VisitDetails visit = const VisitDetails(),
+    void Function(String id, int count)? onGenerated,
     PdfReportApproval? approval,
   }) async {
     if (files.length > maxReportItems) {
@@ -63,6 +101,11 @@ class PdfProofReportService {
       throw ArgumentError('No existing files were provided for PDF export.');
     }
 
+    if (visit.enabled && existingFiles.length != files.length) {
+      throw const FormatException(
+          'Some captures are missing or duplicated. Review the selection.');
+    }
+    final details = await visit.prepare(existingFiles);
     final preparedApproval = approval == null
         ? null
         : await compute(preparePdfReportApproval, approval);
@@ -90,6 +133,7 @@ class PdfProofReportService {
       template: template,
       evidenceId: evidenceId,
       approval: preparedApproval,
+      visit: details,
     );
     final theme = await _loadTheme();
     final document = pw.Document(
@@ -119,6 +163,10 @@ class PdfProofReportService {
             template: template,
           ),
           pw.SizedBox(height: 20),
+          if (details.compare) ...[
+            _comparison(entries),
+            pw.NewPage(),
+          ],
           for (var index = 0; index < entries.length; index++) ...[
             if (index > 0)
               if (template == ProofReportTemplate.standard || index.isEven)
@@ -138,6 +186,10 @@ class PdfProofReportService {
             pw.SizedBox(height: 20),
           ],
           pw.NewPage(),
+          if (details.checks.isNotEmpty || details.client != null) ...[
+            ..._visitSummary(details),
+            pw.NewPage(),
+          ],
           ..._verificationAppendix(
               entries, proofId, evidenceId, preparedApproval),
           if (preparedApproval != null) ...[
@@ -159,6 +211,7 @@ class PdfProofReportService {
           'SurveyCam_Proof_${stamp}_${proofId.substring(0, 8)}.pdf'),
     );
     await output.writeAsBytes(await document.save(), flush: true);
+    onGenerated?.call(proofId, entries.length);
     return output;
   }
 
@@ -299,11 +352,24 @@ class PdfProofReportService {
     required String reportTitle,
     required String? projectName,
     required ProofReportTemplate template,
+    required VisitDetails visit,
     required String evidenceId,
     PdfReportApproval? approval,
   }) {
     final seed = jsonEncode({
-      'version': approval == null ? 2 : 3,
+      'version': visit.enabled ? 4 : (approval == null ? 2 : 3),
+      if (visit.enabled)
+        'visit': {
+          'compare': visit.compare,
+          'tasks': [
+            for (final c in visit.checks) [c.task, c.done]
+          ],
+          if (visit.client != null)
+            'client': [
+              visit.client!.signerName,
+              sha256.convert(visit.client!.signatureImage!).toString()
+            ]
+        },
       'generatedAt': generatedAt.toUtc().toIso8601String(),
       'reportTitle': reportTitle,
       'projectName': projectName,
@@ -523,6 +589,71 @@ class PdfProofReportService {
             color: PdfColors.blueGrey900,
             fontWeight: pw.FontWeight.bold));
   }
+
+  pw.Widget _comparison(List<_ProofReportEntry> entries) {
+    return pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+      for (var i = 0; i < 2; i++) ...[
+        if (i == 1) pw.SizedBox(width: 12),
+        pw.Expanded(
+            child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+              pw.Text(i == 0 ? '01   BEFORE' : '02   AFTER',
+                  style: pw.TextStyle(
+                      color: i == 0 ? PdfColors.blueGrey700 : PdfColors.teal700,
+                      fontWeight: pw.FontWeight.bold,
+                      fontSize: 13)),
+              pw.SizedBox(height: 8),
+              _previewBox(entries[i], width: 250, maxHeight: 305),
+              pw.SizedBox(height: 8),
+              pw.Text(
+                  'File modified: ${DateFormat('dd MMM yyyy, HH:mm').format(entries[i].modifiedAt.toLocal())}',
+                  style: const pw.TextStyle(fontSize: 9)),
+            ])),
+      ]
+    ]);
+  }
+
+  List<pw.Widget> _visitSummary(VisitDetails visit) => [
+        if (visit.checks.isNotEmpty) ...[
+          pw.Text('Site checklist',
+              style:
+                  pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 19)),
+          pw.SizedBox(height: 8),
+          pw.Text(
+              '${visit.checks.where((c) => c.done).length} of ${visit.checks.length} completed'),
+          pw.SizedBox(height: 12),
+          for (final c in visit.checks)
+            pw.Padding(
+                padding: const pw.EdgeInsets.symmetric(vertical: 5),
+                child: pw.Row(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.SizedBox(
+                          width: 66,
+                          child: pw.Text(c.done ? 'DONE' : 'PENDING',
+                              style: pw.TextStyle(
+                                  fontSize: 10,
+                                  color: c.done
+                                      ? PdfColors.teal700
+                                      : PdfColors.orange900))),
+                      pw.Expanded(
+                          child: pw.Text(c.task,
+                              style: const pw.TextStyle(fontSize: 11)))
+                    ])),
+        ],
+        if (visit.client case final client?) ...[
+          pw.NewPage(freeSpace: 200),
+          pw.SizedBox(height: 18),
+          pw.Text('Client sign-off',
+              style:
+                  pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 16)),
+          pw.SizedBox(height: 8),
+          pw.Image(pw.MemoryImage(client.signatureImage!),
+              width: 210, height: 76, fit: pw.BoxFit.contain),
+          pw.Text(client.signerName),
+        ],
+      ];
 
   pw.Widget _entryDescription(_ProofReportEntry entry) {
     return pw.Text(

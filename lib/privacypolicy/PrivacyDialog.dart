@@ -90,6 +90,8 @@ class PrivacyDialog extends ConsumerWidget {
                       _Bullet("Foreground Service access"),
                       SizedBox(height: 12),
                       _SectionTitle("6. Third-Party Services"),
+                      _Bullet(
+                          "Business – When you join or manage a team, the service stores a team logo, project, staff labels and hashed seat credentials. Site boundary settings are shared with linked staff. Boundary checks run locally. Employees may send a report ID and capture count for admin review. Work IDs, submission times and decisions or feedback appear in the review history for 30 days. Reviews do not upload media, PDFs, signatures or employee locations. When you share a PDF, recipients can see the contents you include.\n\nMap Pin – With coordinates on, Roads uses OpenFreeMap. Satellite uses ESA WorldCover 2021 via Terrascope and falls back to OpenFreeMap. These services receive your IP address and a tile request covering your area. The exact pin is drawn on your device. Tiles are cached locally. Satellite data and license (CC BY 4.0) at https://esa-worldcover.org/en/data-access."),
                       _Bullet("Google AdMob – Optional rewarded advertising"),
                       _Bullet(
                           "Google User Messaging Platform – Advertising consent choices"),

@@ -1,0 +1,426 @@
+// Only copied into a temporary, debug-signed QA project by run_qa.ps1.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'billing_client.dart';
+import 'billing_controller.dart';
+import 'billing_models.dart';
+import 'business.dart';
+import 'premium_config.dart';
+import 'purchase_verifier.dart';
+
+enum QaMode {
+  studio('Studio · all personal features'),
+  free('Free · capture prompt'),
+  monthly('Pro monthly · ₹10 upgrade'),
+  yearly('Pro yearly · ₹149 upgrade'),
+  trial('Pro trial · standard Studio price'),
+  admin('Business · admin'),
+  employee('Business · employee');
+
+  const QaMode(this.title);
+  final String title;
+}
+
+late QaStore _store;
+late QaBusiness _business;
+
+Future<List<Override>> qaOverrides() async {
+  if (!kDebugMode || PremiumConfig.verificationUrl.isNotEmpty) {
+    throw StateError('QA requires an isolated local debug build');
+  }
+  final prefs = await SharedPreferences.getInstance();
+  _store = QaStore(prefs);
+  _business = QaBusiness(prefs);
+  await _business.setMode(_store.mode.value);
+  return [
+    billingClientProvider.overrideWithValue(_store),
+    purchaseVerifierProvider.overrideWithValue(_store),
+    businessProvider.overrideWith((_) => _business),
+  ];
+}
+
+class QaMenu extends StatelessWidget {
+  const QaMenu({super.key});
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+        icon: const Icon(Icons.science_outlined),
+        label: const Text('QA'),
+        onPressed: () => showQaMenu(context),
+      );
+}
+
+Future<void> showQaMenu(BuildContext context) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final choice = await showModalBottomSheet<QaMode>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+              child: SingleChildScrollView(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const ListTile(
+                title: Text('QA · No charges'),
+                subtitle: Text(
+                    'Local plans and team data. Choose a profile to test.')),
+            ValueListenableBuilder<bool>(
+                valueListenable: _store.cancelNext,
+                builder: (_, value, child) => SwitchListTile(
+                    title: const Text('Cancel next checkout'),
+                    subtitle: const Text(
+                        'Test returning from Play without buying. Resets after one attempt.'),
+                    value: value,
+                    onChanged: (v) => _store.cancelNext.value = v)),
+            for (final mode in QaMode.values)
+              ListTile(
+                  title: Text(mode.title),
+                  trailing: mode == _store.mode.value
+                      ? const Icon(Icons.check_circle)
+                      : null,
+                  onTap: () => Navigator.pop(ctx, mode)),
+          ]))));
+  if (choice == null || !context.mounted) return;
+  await _store.select(choice);
+  await _business.setMode(choice);
+  await Future.wait([
+    container.read(billingControllerProvider.notifier).restore(),
+    container.read(studioBillingProvider.notifier).restore()
+  ]);
+  if (context.mounted)
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Local QA · ${choice.title}'),
+        duration: const Duration(seconds: 2)));
+}
+
+BillingProduct _plan(String id, String base, int price,
+        {String? offer, int? intro, bool trial = false}) =>
+    BillingProduct(
+        id: id,
+        title: id,
+        description: 'Local QA',
+        displayPrice: '₹$price',
+        currencyCode: 'INR',
+        basePlanId: base,
+        offerId: offer,
+        offerToken: 'qa-$base',
+        hasFreeTrial: trial,
+        freeTrialPeriod: trial ? 'P2M' : null,
+        renewalPrice: '₹$price',
+        renewalPeriod: base.startsWith('monthly') ? 'P1M' : 'P1Y',
+        singleIntroPrice: intro == null ? null : '₹$intro',
+        storeDetails: 'local');
+
+class QaStore implements BillingClient, PurchaseVerifier {
+  QaStore(this.prefs)
+      : mode = ValueNotifier(QaMode.values.firstWhere(
+            (m) => m.name == prefs.getString('qa_mode'),
+            orElse: () => QaMode.studio));
+  final SharedPreferences prefs;
+  final ValueNotifier<QaMode> mode;
+  final cancelNext = ValueNotifier(false);
+  final events = StreamController<List<StorePurchase>>.broadcast();
+  @override
+  bool get isSupported => true;
+  @override
+  bool get isConfigured => true;
+  @override
+  String? get configurationMessage => null;
+  @override
+  Future<bool> isAvailable() async => true;
+  @override
+  Stream<List<StorePurchase>> get purchaseStream => events.stream;
+  Future<void> select(QaMode next) async {
+    mode.value = next;
+    await prefs.setString('qa_mode', next.name);
+  }
+
+  @override
+  Future<List<BillingProduct>> queryProducts(Set<String> productIds) async => [
+        if (productIds.contains(PremiumConfig.proProductId)) ...[
+          _plan(PremiumConfig.proProductId, 'monthly25', 25),
+          _plan(PremiumConfig.proProductId, 'annual199', 199,
+              offer: PremiumConfig.launchOfferId, trial: true),
+        ],
+        if (productIds.contains(PremiumConfig.studioProductId)) ...[
+          _plan(PremiumConfig.studioProductId, 'monthly49', 49),
+          _plan(PremiumConfig.studioProductId, 'annual499', 499),
+          _plan(PremiumConfig.studioProductId, 'monthly49', 49,
+              offer: 'pro-month-10', intro: 10),
+          _plan(PremiumConfig.studioProductId, 'annual499', 499,
+              offer: 'pro-year-149', intro: 149),
+        ],
+        for (final p in [
+          (5, 199, 1999),
+          (10, 349, 3499),
+          (25, 749, 7499),
+          (50, 1299, 12999)
+        ])
+          if (productIds.contains('surveycam_business_${p.$1}')) ...[
+            _plan('surveycam_business_${p.$1}', 'monthly', p.$2),
+            _plan('surveycam_business_${p.$1}', 'annual', p.$3),
+          ]
+      ];
+  @override
+  Future<List<StorePurchase>> restorePurchases() async {
+    final m = mode.value;
+    if ([QaMode.free, QaMode.admin, QaMode.employee].contains(m)) return [];
+    return [
+      StorePurchase(
+          productId: m == QaMode.studio
+              ? PremiumConfig.studioProductId
+              : PremiumConfig.proProductId,
+          status: StorePurchaseStatus.restored,
+          purchaseId: m.name,
+          transactionDate: null,
+          serverVerificationData: 'local-${m.name}',
+          localVerificationData: '',
+          verificationSource: 'qa',
+          pendingCompletePurchase: false,
+          errorMessage: null,
+          storeDetails: this)
+    ];
+  }
+
+  @override
+  Future<PurchaseVerificationResult> verify(StorePurchase purchase) async {
+    final ok = identical(purchase.storeDetails, this) &&
+        purchase.purchaseId == mode.value.name;
+    return PurchaseVerificationResult(
+        isValid: ok,
+        isActive: ok,
+        expiresAt: DateTime.now().add(const Duration(days: 30)),
+        paidProPlan: switch (mode.value) {
+          QaMode.monthly => 'monthly25',
+          QaMode.yearly => 'annual199',
+          _ => null
+        });
+  }
+
+  @override
+  Future<bool> purchase(BillingProduct product,
+      {StorePurchase? replacing}) async {
+    if (cancelNext.value) {
+      cancelNext.value = false;
+      events.add([
+        StorePurchase(
+            productId: '',
+            status: StorePurchaseStatus.canceled,
+            purchaseId: null,
+            transactionDate: null,
+            serverVerificationData: '',
+            localVerificationData: '',
+            verificationSource: 'qa',
+            pendingCompletePurchase: false,
+            errorMessage: null,
+            storeDetails: this)
+      ]);
+      return true;
+    }
+    await select(product.id == PremiumConfig.studioProductId
+        ? QaMode.studio
+        : product.hasFreeTrial
+            ? QaMode.trial
+            : QaMode.monthly);
+    events.add(await restorePurchases());
+    return true;
+  }
+
+  @override
+  Future<void> completePurchase(StorePurchase purchase) async {}
+}
+
+class QaBusiness extends BusinessController {
+  QaBusiness(this.prefs) : super(null);
+  final SharedPreferences prefs;
+  bool _ready = false;
+  @override
+  bool get configured => _ready;
+  late TeamData demo;
+  List get members => demo['members'] as List;
+  Future<void> setMode(QaMode mode) async {
+    _ready = true;
+    final old = prefs.getString('qa_team');
+    demo = old == null
+        ? <String, dynamic>{
+            'company': 'Demo Infra',
+            'project': 'Site 04',
+            'template': 'metrics',
+            'seats': 5,
+            'logo': base64Encode((await rootBundle.load('Assets/playstore.png'))
+                .buffer
+                .asUint8List()),
+            'members': [
+              <String, dynamic>{
+                'id': 'E12',
+                'label': 'Engineer E12',
+                'joined': 1
+              }
+            ],
+          }
+        : jsonDecode(old) as TeamData;
+    demo['reviewTools'] = 1;
+    demo.putIfAbsent('reviews', () => []);
+    demo['expires'] =
+        DateTime.now().add(const Duration(days: 30)).millisecondsSinceEpoch;
+    linked = mode == QaMode.employee;
+    team = linked || mode == QaMode.admin ? demo : null;
+    logo = null;
+    invite = null;
+    message = null;
+    if (linked) {
+      final employee = members.where((r) => r['joined'] == 1).lastOrNull;
+      demo['employeeId'] = employee?['id'] ?? 'QA';
+      demo['label'] = employee?['label'] ?? 'QA Employee';
+      final file = File(
+          '${(await getApplicationSupportDirectory()).path}/qa_${DateTime.now().microsecondsSinceEpoch}.png');
+      await file.writeAsBytes(base64Decode(demo['logo']), flush: true);
+      logo = file.path;
+    }
+    await refresh();
+  }
+
+  @override
+  Future<void> refresh({bool catalog = false}) async {
+    plans = await _store.queryProducts(businessProducts);
+    message = 'QA · Local team only. No charges or online invites.';
+    notifyListeners();
+  }
+
+  Future<void> save() async {
+    await prefs.setString('qa_team', jsonEncode(demo));
+    notifyListeners();
+  }
+
+  @override
+  Future<void> buy(BillingProduct plan) async {
+    if (_store.cancelNext.value) {
+      _store.cancelNext.value = false;
+      message = 'Purchase cancelled.';
+      notifyListeners();
+      return;
+    }
+    final count = int.parse(plan.id.split('_').last);
+    if (members.length > count) {
+      message = 'Release seats before reducing the team size.';
+      notifyListeners();
+      return;
+    }
+    demo['seats'] = count;
+    team = demo;
+    await save();
+  }
+
+  @override
+  bool get advertiseReviews => true;
+
+  @override
+  Future<TeamData> reviewRequest(String action,
+      [TeamData args = const {}]) async {
+    if (!active || linked != (action == 'submit' || action == 'mine'))
+      throw StateError('Refresh team.');
+    final reviews = (demo['reviews'] as List).cast<TeamData>();
+    if (action == 'submit') {
+      reviews.insert(0, {
+        'proof': args['proof'],
+        'captures': args['captures'],
+        'member': demo['employeeId'],
+        'label': demo['label'],
+        'decision': 'pending',
+        'reason': '',
+        'submitted': DateTime.now().millisecondsSinceEpoch
+      });
+      await save();
+      return {'ok': true};
+    }
+    if (action == 'mine')
+      return {
+        'reviews':
+            reviews.where((r) => r['member'] == demo['employeeId']).toList()
+      };
+    if (action == 'review') {
+      final row = reviews.firstWhere((r) =>
+          r['proof'] == args['proof'] &&
+          r['member'] == args['member'] &&
+          r['decision'] == 'pending');
+      row['decision'] = args['decision'];
+      row['reason'] = args['reason'];
+      await save();
+    }
+    final activity = <String, TeamData>{};
+    for (final r in reviews) {
+      final a = activity.putIfAbsent(
+          r['member'],
+          () => {
+                'label': r['label'],
+                'reports': 0,
+                'captures': 0,
+                'approved': 0,
+                'pending': 0,
+                'retakes': 0
+              });
+      a['reports']++;
+      a['captures'] += r['captures'];
+      a[r['decision'] == 'retake' ? 'retakes' : r['decision']]++;
+    }
+    return {'reviews': reviews, 'activity': activity.values.toList()};
+  }
+
+  @override
+  Future<void> admin(String action, TeamData data) async {
+    invite = null;
+    if (action == 'brand') demo.addAll(data);
+    if (action == 'site')
+      demo['site'] = data['radius'] == 0 ? null : jsonEncode(data);
+    if (action == 'invite' && members.length < demo['seats']) {
+      final id = DateTime.now().millisecondsSinceEpoch.toString();
+      invite = 'QA-${id.substring(id.length - 6)}';
+      members.add(<String, dynamic>{
+        'id': id,
+        'label': data['label'],
+        'joined': 0,
+        'code': invite,
+        'until':
+            DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch
+      });
+    }
+    if (action == 'remove')
+      members.removeWhere((row) => row['id'] == data['id']);
+    await save();
+  }
+
+  @override
+  Future<void> join(String code) async {
+    final row = members
+        .where((r) =>
+            r['code'] == code.trim() &&
+            r['joined'] == 0 &&
+            r['until'] > DateTime.now().millisecondsSinceEpoch)
+        .firstOrNull;
+    if (row == null) {
+      message = 'Use a pending QA invite from this phone.';
+      notifyListeners();
+      return;
+    }
+    row['joined'] = 1;
+    members.remove(row);
+    members.add(row);
+    await save();
+    await _store.select(QaMode.employee);
+    await setMode(QaMode.employee);
+  }
+
+  @override
+  Future<void> leave() async {
+    members.removeWhere((r) => r['label'] == demo['label'] && r['joined'] == 1);
+    await save();
+    await _store.select(QaMode.free);
+    await setMode(QaMode.free);
+  }
+}

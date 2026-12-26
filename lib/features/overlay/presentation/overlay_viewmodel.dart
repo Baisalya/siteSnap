@@ -45,7 +45,7 @@ class OverlayViewModel extends StateNotifier<void> {
         await ref.read(overlaySettingsProvider.notifier).ready;
       }
       final OverlaySettings settings =
-          settingsOverride ?? ref.read(effectiveOverlaySettingsProvider);
+          settingsOverride ?? ref.read(captureOverlaySettingsProvider);
 
       final bytes = await WatermarkProcessor.drawOverlay(
         original,
@@ -83,7 +83,7 @@ class OverlayViewModel extends StateNotifier<void> {
         await ref.read(overlaySettingsProvider.notifier).ready;
       }
       final OverlaySettings settings =
-          settingsOverride ?? ref.read(effectiveOverlaySettingsProvider);
+          settingsOverride ?? ref.read(captureOverlaySettingsProvider);
       ref.read(lastImageProvider.notifier).state = original;
       ref.read(galleryFilesProvider.notifier).showFileImmediately(original);
       ref.read(galleryProcessingProvider.notifier).start(original);
@@ -145,7 +145,7 @@ class OverlayViewModel extends StateNotifier<void> {
       );
 
       final savedFile = await GallerySaver.saveImageBytes(bytes);
-      final settings = ref.read(effectiveOverlaySettingsProvider);
+      final settings = ref.read(captureOverlaySettingsProvider);
       await ref.read(projectProvider.notifier).assignFileToProject(
             savedFile,
             projectId: projectId,

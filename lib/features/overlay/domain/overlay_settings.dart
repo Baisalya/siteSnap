@@ -1,5 +1,19 @@
 import 'package:flutter/material.dart';
 
+enum StudioTemplate {
+  classic('Classic'),
+  map('Map Pin'),
+  metrics('Field Metrics'),
+  site('Site Log'),
+  minimal('Minimal Time'),
+  sheet('Project Sheet');
+
+  const StudioTemplate(this.label);
+  final String label;
+  static StudioTemplate parse(String? name) =>
+      values.where((v) => v.name == name).firstOrNull ?? classic;
+}
+
 enum CoordinateFormat { decimal, dms }
 
 enum AppLanguage { auto, en, de, ru, hi, es, fr, pt, it }
@@ -25,6 +39,36 @@ class OverlaySettings {
   final bool showHumidity;
   final bool showAir;
   final bool showPressure;
+  final StudioTemplate template;
+  final bool studioCompany;
+  final bool satelliteMap;
+  final bool studioCustomColors;
+
+  // Retain saved swatches when switching backgrounds or losing access to a
+  // premium swatch. Only the rendered ink changes for unreadable combinations.
+  Color get studioInk {
+    final bg = backgroundColor.computeLuminance();
+    final fg = textColor.computeLuminance();
+    final contrast =
+        bg > fg ? (bg + .05) / (fg + .05) : (fg + .05) / (bg + .05);
+    if (contrast >= 3.0) return textColor;
+    return bg > .179 ? Colors.black : Colors.white;
+  }
+
+  static const minStudioScale = .60;
+  static const maxStudioScale = 1.15;
+  static double validStudioScale(num? value) => value == null || !value.isFinite
+      ? 1.0
+      : value.clamp(minStudioScale, maxStudioScale).toDouble();
+  final double studioScale;
+  final String? studioLogoPath;
+  final String studioTitle;
+  final String teamLine;
+  // Render-only cache reference, never persisted as a user preference.
+  final String? studioMapPath;
+  bool get usesStudio => template != StudioTemplate.classic;
+  bool get showSeparateBrand => !usesStudio || watermarkPresetIndex != 0;
+
   final int watermarkPresetIndex;
   final String watermarkText;
   final String? watermarkLogoPath;
@@ -50,6 +94,15 @@ class OverlaySettings {
     this.showHumidity = false,
     this.showAir = false,
     this.showPressure = false,
+    this.template = StudioTemplate.classic,
+    this.studioCompany = false,
+    this.satelliteMap = false,
+    this.studioCustomColors = false,
+    this.studioScale = 1.0,
+    this.studioLogoPath,
+    this.studioTitle = '',
+    this.teamLine = '',
+    this.studioMapPath,
     this.watermarkPresetIndex = 0,
     this.watermarkText = '',
     this.watermarkLogoPath,
@@ -78,6 +131,16 @@ class OverlaySettings {
       showHumidity: json['showHumidity'] as bool? ?? false,
       showAir: json['showAir'] as bool? ?? false,
       showPressure: json['showPressure'] as bool? ?? false,
+      template: StudioTemplate.parse(json['template'] as String?),
+      studioCompany: json['studioCompany'] == true,
+      satelliteMap: json['satelliteMap'] == true,
+      studioCustomColors: json['studioCustomColors'] == true,
+      studioScale: validStudioScale(
+          json['studioScale'] is num ? json['studioScale'] as num : null),
+      studioLogoPath: json['studioLogoPath'] as String?,
+      teamLine: json['teamLine'] as String? ?? '',
+      studioTitle: json['studioTitle'] as String? ?? '',
+      studioMapPath: json['studioMapPath'] as String?,
       watermarkPresetIndex:
           ((json['watermarkPresetIndex'] as num?)?.toInt() ?? 0)
               .clamp(0, 2)
@@ -114,6 +177,17 @@ class OverlaySettings {
       'showHumidity': showHumidity,
       'showAir': showAir,
       'showPressure': showPressure,
+      if (usesStudio) ...{
+        'template': template.name,
+        'studioCompany': studioCompany,
+        if (satelliteMap) 'satelliteMap': true,
+        if (studioCustomColors) 'studioCustomColors': true,
+        if (studioScale != 1.0) 'studioScale': studioScale,
+        'studioLogoPath': studioLogoPath,
+        'studioTitle': studioTitle,
+        if (teamLine.isNotEmpty) 'teamLine': teamLine,
+        'studioMapPath': studioMapPath,
+      },
       'watermarkPresetIndex': watermarkPresetIndex,
       'watermarkText': watermarkText,
       'watermarkLogoPath': watermarkLogoPath,
@@ -140,6 +214,16 @@ class OverlaySettings {
     bool? showHumidity,
     bool? showAir,
     bool? showPressure,
+    StudioTemplate? template,
+    bool? studioCompany,
+    bool? satelliteMap,
+    bool? studioCustomColors,
+    double? studioScale,
+    String? studioLogoPath,
+    bool clearStudioLogo = false,
+    String? studioTitle,
+    String? teamLine,
+    String? studioMapPath,
     int? watermarkPresetIndex,
     String? watermarkText,
     String? watermarkLogoPath,
@@ -166,6 +250,16 @@ class OverlaySettings {
       showHumidity: showHumidity ?? this.showHumidity,
       showAir: showAir ?? this.showAir,
       showPressure: showPressure ?? this.showPressure,
+      template: template ?? this.template,
+      studioCompany: studioCompany ?? this.studioCompany,
+      satelliteMap: satelliteMap ?? this.satelliteMap,
+      studioCustomColors: studioCustomColors ?? this.studioCustomColors,
+      studioScale: validStudioScale(studioScale ?? this.studioScale),
+      studioLogoPath:
+          clearStudioLogo ? null : studioLogoPath ?? this.studioLogoPath,
+      teamLine: teamLine ?? this.teamLine,
+      studioTitle: studioTitle ?? this.studioTitle,
+      studioMapPath: studioMapPath ?? this.studioMapPath,
       watermarkPresetIndex: (watermarkPresetIndex ?? this.watermarkPresetIndex)
           .clamp(0, 2)
           .toInt(),

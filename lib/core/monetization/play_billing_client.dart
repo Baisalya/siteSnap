@@ -3,14 +3,36 @@ import 'dart:io';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:in_app_purchase_android/in_app_purchase_android.dart';
 
+import 'package:in_app_purchase_android/billing_client_wrappers.dart'
+    show ReplacementMode, RecurrenceMode, PricingPhaseWrapper;
 import 'billing_client.dart';
 import 'billing_models.dart';
+import 'premium_config.dart';
+
+String? studioIntroPrice(List<PricingPhaseWrapper> phases) {
+  if (phases.length != 2) return null;
+  final intro = phases.first;
+  final renewal = phases.last;
+  if (renewal.recurrenceMode != RecurrenceMode.infiniteRecurring ||
+      !(intro.recurrenceMode == RecurrenceMode.nonRecurring ||
+          (intro.recurrenceMode == RecurrenceMode.finiteRecurring &&
+              intro.billingCycleCount == 1)) ||
+      !(intro.billingPeriod == renewal.billingPeriod ||
+          (intro.billingPeriod == 'P12M' && renewal.billingPeriod == 'P1Y')) ||
+      intro.priceCurrencyCode != renewal.priceCurrencyCode ||
+      intro.priceAmountMicros <= 0 ||
+      intro.priceAmountMicros >= renewal.priceAmountMicros) {
+    return null;
+  }
+  return intro.formattedPrice;
+}
 
 class PlayBillingClient implements BillingClient {
   PlayBillingClient({InAppPurchase? store})
       : _store = store ?? InAppPurchase.instance;
 
   final InAppPurchase _store;
+  Future<List<StorePurchase>>? _inFlightRestore;
 
   @override
   bool get isSupported => Platform.isAndroid;
@@ -32,16 +54,36 @@ class PlayBillingClient implements BillingClient {
   }
 
   @override
-  Future<bool> purchase(BillingProduct product) {
+  Future<bool> purchase(BillingProduct product,
+      {StorePurchase? replacing}) async {
     final details = product.storeDetails;
     if (details is! ProductDetails) {
       throw ArgumentError('Product details are not from Google Play.');
     }
 
+    // Prevent an independent Pro renewal if Studio was bought on another
+    // device, or a previous entitlement refresh has not completed yet.
+    if (product.id == PremiumConfig.proProductId && Platform.isAndroid) {
+      final inventory = await restorePurchases();
+      if (inventory.any((p) => p.productId == PremiumConfig.studioProductId)) {
+        throw StateError('Studio includes Pro. Restore Studio to continue.');
+      }
+    }
+    final previous = replacing?.storeDetails;
+    if (replacing != null &&
+        (details is! GooglePlayProductDetails ||
+            previous is! GooglePlayPurchaseDetails)) {
+      throw StateError('Could not identify the plan being replaced.');
+    }
     final PurchaseParam purchaseParam;
     if (details is GooglePlayProductDetails) {
       purchaseParam = GooglePlayPurchaseParam(
         productDetails: details,
+        changeSubscriptionParam: previous is GooglePlayPurchaseDetails
+            ? ChangeSubscriptionParam(
+                oldPurchaseDetails: previous,
+                replacementMode: ReplacementMode.chargeFullPrice)
+            : null,
         offerToken: product.offerToken ?? details.offerToken,
       );
     } else {
@@ -51,7 +93,14 @@ class PlayBillingClient implements BillingClient {
   }
 
   @override
-  Future<List<StorePurchase>> restorePurchases() async {
+  // Play returns the complete account inventory. Share concurrent refreshes
+  // between Pro and Studio without retaining a stale result after completion.
+  Future<List<StorePurchase>> restorePurchases() =>
+      _inFlightRestore ??= _queryPurchases().whenComplete(() {
+        _inFlightRestore = null;
+      });
+
+  Future<List<StorePurchase>> _queryPurchases() async {
     if (!Platform.isAndroid) {
       await _store.restorePurchases();
       return const [];
@@ -116,6 +165,7 @@ class PlayBillingClient implements BillingClient {
       freeTrialPeriod: freePhase?.billingPeriod,
       renewalPrice: renewalPhase?.formattedPrice ?? details.price,
       renewalPeriod: renewalPhase?.billingPeriod,
+      singleIntroPrice: studioIntroPrice(phases),
       storeDetails: details,
     );
   }

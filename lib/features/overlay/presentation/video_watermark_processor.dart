@@ -1,3 +1,4 @@
+import 'package:surveycam/features/overlay/presentation/studio_art.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -1017,6 +1018,7 @@ class VideoWatermarkProcessor {
   }
 
   static void _paintFrameContent({
+    required StudioArt art,
     required Canvas canvas,
     required Size size,
     required OverlayData data,
@@ -1032,6 +1034,7 @@ class VideoWatermarkProcessor {
   }) {
     if (showOverlay) {
       OverlayCardRenderer.paint(
+        art: art,
         canvas: canvas,
         size: size,
         snapshot: OverlayRenderSnapshot(
@@ -1043,7 +1046,7 @@ class VideoWatermarkProcessor {
       );
     }
 
-    if (showWatermark) {
+    if (showWatermark && (!showOverlay || settings.showSeparateBrand)) {
       _paintWatermark(
         canvas: canvas,
         size: size,
@@ -1163,7 +1166,11 @@ class VideoWatermarkProcessor {
       viewportAspectRatio,
     );
     canvas.translate(viewport.left, viewport.top);
+    final studioArt = snapshot.settings.usesStudio
+        ? await StudioArt.load(StudioArt.sources(snapshot.settings))
+        : const StudioArt();
     _paintFrameContent(
+      art: studioArt,
       canvas: canvas,
       size: viewport.size,
       data: snapshot.data,
@@ -1174,6 +1181,7 @@ class VideoWatermarkProcessor {
       displayOriented: true,
       anchorWatermarkToOverlaySide: true,
     );
+    studioArt.dispose();
     canvas.restore();
 
     final picture = recorder.endRecording();
@@ -1211,7 +1219,11 @@ class VideoWatermarkProcessor {
     final useLandscapeLeftMarkedArea = frameSize.width > frameSize.height &&
         orientation == DeviceOrientation.landscapeLeft;
 
+    final studioArt = settings.usesStudio
+        ? await StudioArt.load(StudioArt.sources(settings))
+        : const StudioArt();
     _paintFrameContent(
+      art: studioArt,
       canvas: canvas,
       size: frameSize,
       data: data,
@@ -1223,6 +1235,7 @@ class VideoWatermarkProcessor {
       settings: settings,
       useLandscapeLeftMarkedArea: useLandscapeLeftMarkedArea,
     );
+    studioArt.dispose();
 
     final picture = recorder.endRecording();
     final finalImage = await picture.toImage(width.toInt(), height.toInt());
@@ -1336,7 +1349,11 @@ class VideoWatermarkProcessor {
     final canvas = Canvas(recorder);
     final frameSize = Size(width, height);
 
+    final studioArt = settings.usesStudio
+        ? await StudioArt.load(StudioArt.sources(settings))
+        : const StudioArt();
     _paintFrameContent(
+      art: studioArt,
       canvas: canvas,
       size: frameSize,
       data: data,
@@ -1346,6 +1363,8 @@ class VideoWatermarkProcessor {
       showWatermark: showWatermark,
       settings: settings,
     );
+    studioArt.dispose();
+    pictureInfo.picture.dispose();
 
     final picture = recorder.endRecording();
     final finalImage = await picture.toImage(width.toInt(), height.toInt());

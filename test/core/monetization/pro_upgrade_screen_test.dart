@@ -19,7 +19,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Pro is included'), findsOneWidget);
-    expect(find.textContaining('white/black overlay colors'), findsOneWidget);
+    await tester.scrollUntilVisible(
+        find.textContaining('Classic in black or white'), 160);
+    expect(find.textContaining('Classic in black or white'), findsOneWidget);
+    expect(find.textContaining('Choose Studio or Business'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.scrollUntilVisible(

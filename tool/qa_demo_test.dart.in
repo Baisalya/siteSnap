@@ -1,0 +1,149 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:surveycam/core/monetization/qa_demo.dart';
+import 'package:surveycam/core/monetization/pro_upgrade_screen.dart';
+import 'package:surveycam/core/monetization/premium_policy.dart';
+import 'package:surveycam/core/monetization/business.dart';
+
+class QaPath extends PathProviderPlatform {
+  @override
+  Future<String?> getApplicationSupportPath() async =>
+      Directory.systemTemp.path;
+}
+
+void main() {
+  testWidgets('QA profiles, local upgrade discounts, team roles and invite',
+      (tester) async {
+    PathProviderPlatform.instance = QaPath();
+    SharedPreferences.setMockInitialValues({});
+    final overrides = await qaOverrides();
+    final scope = ProviderContainer(overrides: overrides);
+
+    await tester.binding.setSurfaceSize(const Size(360, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(UncontrolledProviderScope(
+        container: scope, child: const MaterialApp(home: ProUpgradeScreen())));
+    await tester.pumpAndSettle();
+    PremiumPolicy policy() => scope.read(premiumPolicyProvider);
+    expect(policy().canBrandStudio, true);
+    expect(find.text('Studio active'), findsOneWidget);
+    expect(find.text('SurveyCam Studio account'), findsOneWidget);
+    Future<void> select(QaMode m) async {
+      await tester.tap(find.text('QA'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(m.title));
+      await tester.tap(find.text(m.title));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> cancelNext() async {
+      await tester.tap(find.text('QA'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel next checkout'));
+      await tester.pumpAndSettle();
+      Navigator.pop(tester.element(find.text('Cancel next checkout')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> press(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await select(QaMode.free);
+    expect(policy().isPro, false);
+    await cancelNext();
+    await tester.scrollUntilVisible(
+        find.byKey(const Key('pro-primary-cta')), 140,
+        scrollable: find.byType(Scrollable).first);
+    await press(find.byKey(const Key('pro-primary-cta')));
+    expect(find.text('Purchase cancelled.'), findsOneWidget);
+    expect(policy().isPro, false);
+    for (final mode in [QaMode.monthly, QaMode.yearly, QaMode.trial]) {
+      await select(mode);
+      expect(policy().isPro, true);
+      expect(policy().canBrandStudio, false);
+      if (mode == QaMode.monthly) await cancelNext();
+      final upgrade = find.text('Upgrade to Studio');
+      await tester.scrollUntilVisible(upgrade, 200,
+          scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await tester.tap(upgrade);
+      await tester.pumpAndSettle();
+      expect(find.text('₹10 today'),
+          mode == QaMode.monthly ? findsOneWidget : findsNothing);
+      expect(find.text('₹149 today'),
+          mode == QaMode.yearly ? findsOneWidget : findsNothing);
+      if (mode == QaMode.monthly) {
+        await press(find.byKey(const Key('studio-checkout')));
+        expect(find.text('Purchase cancelled.'), findsOneWidget);
+        expect(policy().isPro, true);
+        expect(policy().canBrandStudio, false);
+        await press(find.byKey(const Key('studio-checkout')));
+        expect(policy().canBrandStudio, true);
+        await press(find.text('Done'));
+        continue;
+      }
+      Navigator.pop(tester.element(find.text('Restore Studio')));
+      await tester.pumpAndSettle();
+    }
+    await select(QaMode.admin);
+    await tester.tap(find.text('Business'));
+    await tester.pumpAndSettle();
+    expect(find.text('Demo Infra'), findsOneWidget);
+    final b = scope.read(businessProvider);
+    await b.admin('invite', {'label': 'QA42'});
+    final invite = b.invite!;
+    await select(QaMode.free);
+    expect(b.active, false);
+    expect(b.plans.length, 8);
+    await cancelNext();
+    final teamCheckout = find.byKey(const Key('business-checkout'));
+    await tester.scrollUntilVisible(teamCheckout, 200,
+        scrollable: find.byType(Scrollable).first);
+    await press(teamCheckout);
+    await press(find.text('Confirm'));
+    expect(b.message, 'Purchase cancelled.');
+    expect(b.active, false);
+    await tester.runAsync(() async => b.join(invite));
+    await tester.pumpAndSettle();
+    expect(b.assigned, true);
+    expect(b.team!['label'], 'QA42');
+    expect(policy().canBrandStudio, true);
+    expect(b.reviewTools, true);
+    const proof = '1234567890abcdef12345678';
+    await b.reviewRequest('submit', {'proof': proof, 'captures': 2});
+    await select(QaMode.admin);
+    await b.admin('site', {'lat': 22.5, 'lng': 88.5, 'radius': 200});
+    final inbox = await b.reviewRequest('inbox');
+    expect(inbox['activity'][0]['captures'], 2);
+    await b.reviewRequest('review', {
+      'member': inbox['reviews'][0]['member'],
+      'proof': proof,
+      'decision': 'retake',
+      'reason': 'Show the entrance'
+    });
+    await select(QaMode.employee);
+    expect((await b.reviewRequest('mine'))['reviews'][0]['reason'],
+        'Show the entrance');
+    expect(b.team!['site'], isNotNull);
+    await tester.tap(find.text('Personal'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No additional purchase'), findsOneWidget);
+    expect(find.text('Upgrade to Studio'), findsNothing);
+    await b.leave();
+    expect(b.active, false);
+    await b.join(invite);
+    expect(b.active, false);
+    await select(QaMode.studio);
+    expect(policy().canBrandStudio, true);
+    await tester.pumpWidget(const SizedBox());
+    scope.dispose();
+  });
+}

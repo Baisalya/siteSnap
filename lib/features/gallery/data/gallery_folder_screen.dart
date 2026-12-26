@@ -1,4 +1,7 @@
 import 'dart:io';
+import '../presentation/visit_editor.dart';
+import '../../../core/monetization/studio_plans.dart';
+import '../../../core/monetization/team_work.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -115,6 +118,7 @@ class _GalleryFolderScreenState extends ConsumerState<GalleryFolderScreen>
       builder: (_) => _PdfReportDetailsSheet(
         files: selectedFiles,
         initialProjectName: activeProject?.name ?? '',
+        studio: ref.read(premiumPolicyProvider).canUseVisitTools,
       ),
     );
 
@@ -125,6 +129,13 @@ class _GalleryFolderScreenState extends ConsumerState<GalleryFolderScreen>
 
   Future<void> _exportSelectedPdf(_PdfReportDetails details) async {
     if (details.files.isEmpty) return;
+    final access = ref.read(premiumPolicyProvider);
+    if (details.visit.enabled && !access.canUseVisitTools) {
+      _showSnack('Studio access has changed. Review your report options.');
+      return;
+    }
+    String? proof;
+    int count = 0;
 
     setState(() => _isExportingPdf = true);
     try {
@@ -135,9 +146,15 @@ class _GalleryFolderScreenState extends ConsumerState<GalleryFolderScreen>
         photoDescriptions: details.photoDescriptions,
         template: details.template,
         approval: details.approval,
+        visit: details.visit,
+        onGenerated: (id, n) {
+          proof = id;
+          count = n;
+        },
       );
       // The report has been generated: this one rewarded export is now spent,
       // even if the user dismisses the Android share sheet.
+      if (!mounted) return;
       consumeRewardedFeature(ref, PremiumFeature.pdfReports);
 
       if (!mounted) return;
@@ -148,6 +165,9 @@ class _GalleryFolderScreenState extends ConsumerState<GalleryFolderScreen>
           text: 'SurveyCam PDF proof report',
         ),
       );
+      if (mounted && proof != null && access.hasBusiness) {
+        await offerTeamReview(context, ref, proof!, count);
+      }
     } catch (error) {
       if (!mounted) return;
       _showSnack('Could not create PDF report: $error');
@@ -584,6 +604,7 @@ class _PdfReportDetails {
     required this.template,
     required this.photoDescriptions,
     this.approval,
+    required this.visit,
   });
 
   final List<File> files;
@@ -592,16 +613,19 @@ class _PdfReportDetails {
   final ProofReportTemplate template;
   final Map<String, String> photoDescriptions;
   final PdfReportApproval? approval;
+  final VisitDetails visit;
 }
 
 class _PdfReportDetailsSheet extends StatefulWidget {
   const _PdfReportDetailsSheet({
     required this.files,
     required this.initialProjectName,
+    required this.studio,
   });
 
   final List<File> files;
   final String initialProjectName;
+  final bool studio;
 
   @override
   State<_PdfReportDetailsSheet> createState() => _PdfReportDetailsSheetState();
@@ -613,6 +637,7 @@ class _PdfReportDetailsSheetState extends State<_PdfReportDetailsSheet> {
   late final Map<String, TextEditingController> _descriptionControllers;
   ProofReportTemplate _template = ProofReportTemplate.standard;
   final _approvalDraft = PdfApprovalDraft();
+  final _visit = VisitDraft();
   bool _submitting = false;
   String? _errorMessage;
 
@@ -688,8 +713,7 @@ class _PdfReportDetailsSheetState extends State<_PdfReportDetailsSheet> {
                                       height: 4,
                                       decoration: BoxDecoration(
                                         color: Colors.white24,
-                                        borderRadius:
-                                            BorderRadius.circular(99),
+                                        borderRadius: BorderRadius.circular(99),
                                       ),
                                     ),
                                     const SizedBox(height: 16),
@@ -798,6 +822,28 @@ class _PdfReportDetailsSheetState extends State<_PdfReportDetailsSheet> {
                                           ),
                                         ),
                                         const SizedBox(height: 16),
+                                        if (widget.studio)
+                                          IgnorePointer(
+                                              ignoring: _submitting,
+                                              child: VisitEditor(
+                                                  draft: _visit,
+                                                  files: widget.files))
+                                        else
+                                          ListTile(
+                                              contentPadding: EdgeInsets.zero,
+                                              textColor: Colors.white,
+                                              iconColor: Colors.amber,
+                                              leading: const Icon(
+                                                  Icons.auto_awesome),
+                                              title: const Text(
+                                                  'Studio report tools'),
+                                              subtitle: const Text(
+                                                  'Before & After, site checklist and client sign-off',
+                                                  style: TextStyle(
+                                                      color: Colors.white70)),
+                                              onTap: () =>
+                                                  showStudioPlans(context)),
+                                        const SizedBox(height: 12),
                                         IgnorePointer(
                                             ignoring: _submitting,
                                             child: PdfApprovalEditor(
@@ -872,11 +918,12 @@ class _PdfReportDetailsSheetState extends State<_PdfReportDetailsSheet> {
                                 height: 48,
                                 child: ListenableBuilder(
                                     listenable: _approvalDraft,
-                                    builder: (context, _) => ElevatedButton.icon(
-                                          onPressed: _submitting ||
-                                                  _approvalDraft.busy
-                                              ? null
-                                              : _submit,
+                                    builder: (context, _) =>
+                                        ElevatedButton.icon(
+                                          onPressed:
+                                              _submitting || _approvalDraft.busy
+                                                  ? null
+                                                  : _submit,
                                           icon: const Icon(
                                               Icons.picture_as_pdf_rounded),
                                           label: const Text('Generate PDF'),
@@ -905,9 +952,16 @@ class _PdfReportDetailsSheetState extends State<_PdfReportDetailsSheet> {
     if (_submitting || _approvalDraft.busy) return;
     setState(() => _errorMessage = null);
     PdfReportApproval? approval;
+    VisitDetails? visit;
     try {
       approval = _approvalDraft.buildApproval();
       setState(() => _submitting = true);
+      visit = await _visit.finish(context);
+      if (!mounted) return;
+      if (visit == null) {
+        setState(() => _submitting = false);
+        return;
+      }
       if (approval?.stampImage != null) {
         await _approvalDraft.storage
             .save(approval!.companyName, approval.stampImage!);
@@ -935,7 +989,10 @@ class _PdfReportDetailsSheetState extends State<_PdfReportDetailsSheet> {
     Navigator.pop(
       context,
       _PdfReportDetails(
-        files: widget.files,
+        files: visit.compare && _visit.reverse
+            ? widget.files.reversed.toList()
+            : widget.files,
+        visit: visit,
         reportTitle: _titleController.text.trim(),
         projectName: _projectController.text.trim(),
         template: _template,

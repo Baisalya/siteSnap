@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:surveycam/core/monetization/billing_controller.dart';
 import 'package:surveycam/core/monetization/billing_models.dart';
 import 'package:surveycam/core/monetization/premium_config.dart';
+import 'package:surveycam/core/monetization/premium_policy.dart';
 import 'package:surveycam/core/monetization/pro_membership_entry.dart';
 import 'package:surveycam/core/monetization/pro_upgrade_screen.dart';
 
@@ -35,6 +36,31 @@ void main() {
   }
 
   for (final compact in [true, false]) {
+    testWidgets('active Studio and Business labels, compact=$compact',
+        (tester) async {
+      for (final business in [true, false]) {
+        await tester.pumpWidget(ProviderScope(
+          key: ValueKey(business),
+          overrides: [
+            proMembershipBillingProvider.overrideWithValue(
+                BillingState(isInitializing: false, isPro: !business)),
+            premiumPolicyProvider.overrideWithValue(PremiumPolicy(
+                freeLaunchMode: false,
+                hasBusiness: business,
+                userHasStudioPurchase: !business)),
+          ],
+          child: MaterialApp(
+              home: Scaffold(
+                  body: SizedBox(
+                      width: compact ? 160 : 320,
+                      child: ProMembershipEntry(compact: compact)))),
+        ));
+        expect(find.text(business ? 'Business Active' : 'Studio Active'),
+            findsOneWidget);
+        expect(find.text('Get Pro'), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+    });
     testWidgets(
         '${compact ? 'camera badge' : 'settings card'} opens active membership',
         (tester) async {

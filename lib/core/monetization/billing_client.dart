@@ -9,7 +9,7 @@ abstract interface class BillingClient {
 
   Future<List<BillingProduct>> queryProducts(Set<String> productIds);
 
-  Future<bool> purchase(BillingProduct product);
+  Future<bool> purchase(BillingProduct product, {StorePurchase? replacing});
 
   Future<List<StorePurchase>> restorePurchases();
 

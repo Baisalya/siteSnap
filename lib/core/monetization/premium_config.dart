@@ -11,6 +11,10 @@ class PremiumConfig {
     defaultValue: true,
   );
 
+  static const studioProductId = 'surveycam_studio';
+  static const studioMonthly = 'monthly49';
+  static const studioAnnual = 'annual499';
+
   static const String proProductId = String.fromEnvironment(
     'SURVEYCAM_PRO_PRODUCT_ID',
     defaultValue: 'surveycam_pro',

@@ -15,6 +15,7 @@ import 'package:surveycam/features/overlay/domain/overlay_settings.dart';
 import 'package:surveycam/features/overlay/presentation/overlay_settings_provider.dart';
 
 import 'camera_settings_provider.dart';
+import 'overlay_appearance_controls.dart';
 
 class OverlayConfigurationScreen extends ConsumerStatefulWidget {
   const OverlayConfigurationScreen({
@@ -130,8 +131,6 @@ class _OverlayConfigurationScreenState
     final premiumPolicy = ref.watch(premiumPolicyProvider);
     final canUseCustomBranding =
         premiumPolicy.canUse(PremiumFeature.customBranding);
-    final canUseOverlayColors =
-        premiumPolicy.canUse(PremiumFeature.overlayColors);
 
     return Scaffold(
       backgroundColor: const Color(0xFF121212),
@@ -164,11 +163,7 @@ class _OverlayConfigurationScreenState
           const SizedBox(height: 24),
           _buildSectionLabel("VISUAL APPEARANCE"),
           const SizedBox(height: 12),
-          _buildVisualAppearanceCard(
-            settings,
-            notifier,
-            canUseOverlayColors: canUseOverlayColors,
-          ),
+          _buildCard(children: const [OverlayAppearanceControls()]),
           const SizedBox(height: 24),
           KeyedSubtree(
             key: _brandWatermarkKey,
@@ -318,48 +313,6 @@ class _OverlayConfigurationScreenState
             activeThumbColor: Colors.blueAccent,
             onChanged: notifier.setUse24HourTime,
           ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildVisualAppearanceCard(
-    OverlaySettings settings,
-    OverlaySettingsNotifier notifier, {
-    required bool canUseOverlayColors,
-  }) {
-    return _buildCard(
-      children: [
-        _buildSliderRow(
-          "Background Opacity",
-          settings.backgroundOpacity,
-          notifier.setBackgroundOpacity,
-        ),
-        const SizedBox(height: 20),
-        _buildColorRow(
-          "Background Color",
-          notifier.setBackgroundColor,
-          settings.backgroundColor,
-          [
-            Colors.white,
-            Colors.black,
-            const Color(0xFF1976D2),
-            const Color(0xFF2E7D32),
-          ],
-          canUseOverlayColors: canUseOverlayColors,
-        ),
-        const SizedBox(height: 20),
-        _buildColorRow(
-          "Text Color",
-          notifier.setTextColor,
-          settings.textColor,
-          [
-            Colors.white,
-            Colors.black,
-            Colors.yellow.shade100,
-            Colors.blue.shade100,
-          ],
-          canUseOverlayColors: canUseOverlayColors,
         ),
       ],
     );
@@ -760,177 +713,6 @@ class _OverlayConfigurationScreenState
           ),
           trailing,
         ],
-      ),
-    );
-  }
-
-  Widget _buildSliderRow(
-    String label,
-    double value,
-    ValueChanged<double> onChanged,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              label,
-              style: const TextStyle(color: Colors.white70, fontSize: 13),
-            ),
-            Text(
-              "${(value * 100).toInt()}%",
-              style: const TextStyle(
-                color: Colors.blueAccent,
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-              ),
-            ),
-          ],
-        ),
-        SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            trackHeight: 3,
-            thumbShape: const RoundSliderThumbShape(
-              enabledThumbRadius: 7,
-              elevation: 3,
-            ),
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
-            activeTrackColor: Colors.blueAccent,
-            inactiveTrackColor: Colors.white10,
-          ),
-          child: Slider(
-            value: value,
-            onChanged: onChanged,
-            divisions: 10,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildColorRow(
-    String label,
-    ValueChanged<Color> onSelect,
-    Color current,
-    List<Color> options, {
-    required bool canUseOverlayColors,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                style: const TextStyle(color: Colors.white70, fontSize: 13),
-              ),
-            ),
-            if (!canUseOverlayColors)
-              const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.lock_outline_rounded,
-                    color: Colors.amberAccent,
-                    size: 13,
-                  ),
-                  SizedBox(width: 4),
-                  Text(
-                    'White & black free',
-                    style: TextStyle(
-                      color: Colors.amberAccent,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: options.map((color) {
-            final requiresPro = !isFreeOverlayColor(color);
-            return _colorOption(
-              onSelect,
-              color,
-              current == color,
-              isLocked: requiresPro && !canUseOverlayColors,
-            );
-          }).toList(),
-        ),
-      ],
-    );
-  }
-
-  Widget _colorOption(
-    ValueChanged<Color> onTap,
-    Color color,
-    bool isSelected, {
-    required bool isLocked,
-  }) {
-    return Semantics(
-      button: true,
-      selected: isSelected,
-      label: isLocked ? 'SurveyCam Pro overlay color' : 'Overlay color',
-      child: GestureDetector(
-        onTap: () async {
-          if (isLocked) {
-            final unlocked = await requestPremiumFeatureAccess(
-              context: context,
-              ref: ref,
-              feature: PremiumFeature.overlayColors,
-            );
-            if (unlocked && mounted) onTap(color);
-            return;
-          }
-          onTap(color);
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: isSelected ? Colors.blueAccent : Colors.white10,
-              width: isSelected ? 3 : 1,
-            ),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: Colors.blueAccent.withValues(alpha: 0.4),
-                      blurRadius: 10,
-                    )
-                  ]
-                : null,
-          ),
-          child: isLocked
-              ? Container(
-                  margin: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.62),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.lock_rounded,
-                    color: Colors.white,
-                    size: 16,
-                  ),
-                )
-              : isSelected
-                  ? const Icon(
-                      Icons.check_rounded,
-                      color: Colors.blueAccent,
-                      size: 24,
-                    )
-                  : null,
-        ),
       ),
     );
   }
